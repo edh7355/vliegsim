@@ -122,6 +122,7 @@ const scene = viewer.scene, globe = scene.globe, ell = Cesium.Ellipsoid.WGS84;
 scene.screenSpaceCameraController.enableInputs = false;
 globe.depthTestAgainstTerrain = true;
 scene.moon.show = false; // drawn as a dark disc in daylight
+Object.assign(scene.postProcessStages.bloom.uniforms, {contrast: 119, brightness: -0.4, sigma: 2.5, delta: 1.2, stepSize: 1.2}); // a soft glow around lights, at night only
 // the sky, haze and ground light follow the real sun: sunset colours, and a dark starry sky at night
 globe.enableLighting = true; globe.dynamicAtmosphereLightingFromSun = true;
 globe.lightingFadeOutDistance = 1; globe.lightingFadeInDistance = 2; // light the ground by the sun even close up (Cesium only does it from space)
@@ -316,7 +317,9 @@ function updateRunways(now) {
     for (const rw of runways) if (rw.ready && rw.gen !== photoGen) { scene.primitives.remove(rw.bb); runways.splice(runways.indexOf(rw), 1); rw.ap.rwLit = null; }
     for (const a of AIRPORTS) if (!a.rwLit && a.end && Cesium.Cartesian3.distance(cam, Cesium.Cartesian3.fromDegrees(a.lon, a.lat, a.ft * 0.3048, ell, c3)) < 40000) buildRunway(a);
   }
-  const night = clamp((0.12 - sunLocal(tmp).y) / 0.08, 0, 1), rab = Math.floor((now / 500) % 1 * 20); // the rabbit runs in twice a second
+  const night = clamp((0.12 - sunLocal(tmp).y) / 0.08, 0, 1);
+  scene.postProcessStages.bloom.enabled = sunLocal(tmp).y < -0.04; // by day it would make the clouds glow
+  const rab = Math.floor((now / 500) % 1 * 20); // the rabbit runs in twice a second
   for (const rw of runways) {
     if (!rw.ready) continue;
     rw.bb.show = Cesium.Cartesian3.distance(cam, rw.mid) < 40000;
