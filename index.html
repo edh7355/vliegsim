@@ -24,7 +24,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#0b1622;font:15px/1.45
 #gas{grid-column:1/-1;height:8px;border-radius:4px;background:rgba(255,255,255,.18);overflow:hidden}
 #gas i{display:block;height:100%;width:0;background:#3ddc84}
 #keys{position:fixed;right:14px;bottom:44px;padding:10px 14px;font-size:13px;line-height:1.7}
-#keys kbd{display:inline-block;min-width:22px;padding:0 5px;border-radius:5px;background:rgba(255,255,255,.16);text-align:center;font:600 12px/20px Figtree,system-ui}
+#keys kbd,#keyhint kbd{display:inline-block;min-width:22px;padding:0 5px;border-radius:5px;background:rgba(255,255,255,.16);text-align:center;font:600 12px/20px Figtree,system-ui}
 #warn{position:fixed;top:18px;left:50%;transform:translateX(-50%);padding:6px 16px;border-radius:8px;background:#d6362f;font-weight:800;display:none}
 #overlay{position:fixed;inset:0;display:grid;place-items:center;background:rgba(8,22,36,.35);padding:16px}
 #card{width:min(460px,100%);padding:26px 28px;text-align:center}
@@ -41,6 +41,10 @@ button:focus-visible{outline:3px solid #3ddc84;outline-offset:3px}
 #cockpit3d{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;display:none}
 body.cockpit #cockpit3d{display:block}
 body.cockpit #hud,body.cockpit #keys,body.cockpit #warn{display:none!important}
+body.nokeys #keys{display:none}
+#keyhint{position:fixed;right:14px;bottom:44px;padding:6px 12px;font-size:13px;display:none}
+body.nokeys:not(.cockpit) #keyhint{display:block}
+#flash{position:fixed;left:50%;top:22px;transform:translateX(-50%);padding:8px 18px;font-size:15px;font-weight:600}
 #tip{position:fixed;z-index:5;pointer-events:none;padding:5px 10px;border-radius:8px;font-size:13px;font-weight:600;white-space:nowrap}
 @media(max-width:700px){#keys{display:none}#hud{gap:6px 14px}#hud div b{font-size:19px}}
 </style>
@@ -68,8 +72,10 @@ body.cockpit #hud,body.cockpit #keys,body.cockpit #warn{display:none!important}
   Cockpit: slepen om rond te kijken, scrollen om in te zoomen, klik op schakelaars, <kbd>1</kbd> kijkt weer recht vooruit<br>
   <kbd>G</kbd> landingsgestel &nbsp; <kbd>F</kbd> flaps uit, <kbd>Shift</kbd>+<kbd>F</kbd> flaps in &nbsp; <kbd>Shift</kbd>+<kbd>B</kbd> parkeerrem<br>
   <kbd>E</kbd> motor aan/uit &nbsp; <kbd>M</kbd> geluid aan/uit (start uit) &nbsp; <kbd>V</kbd> ander toestel<br>
-  <kbd>P</kbd> pauze &nbsp; <kbd>R</kbd> opnieuw &nbsp; <kbd>L</kbd> luchthaven
+  <kbd>K</kbd> wolken &nbsp; <kbd>P</kbd> pauze &nbsp; <kbd>R</kbd> opnieuw &nbsp; <kbd>L</kbd> luchthaven &nbsp; <kbd>H</kbd> deze uitleg verbergen
 </div>
+<div id="keyhint" class="glass"><kbd>H</kbd> toetsen</div>
+<div id="flash" class="glass" hidden></div>
 <div id="warn">OVERTREK</div>
 <div id="tip" class="glass" hidden></div>
 <div id="overlay">
@@ -131,11 +137,21 @@ async function tryPhoto() {
     const t = await Cesium.createGooglePhotorealistic3DTileset();
     // the photos have daylight baked in: full colour by day, warmer and darker around sunset, dim at night
     t.customShader = new Cesium.CustomShader({fragmentShaderText: `void fragmentMain(FragmentInput fsInput, inout czm_modelMaterial material) {
-      float y = dot(czm_sunDirectionWC, normalize(fsInput.attributes.positionWC)); // sine of the sun's height
+      vec3 p = fsInput.attributes.positionWC;
+      float y = dot(czm_sunDirectionWC, normalize(p)); // sine of the sun's height
       float d = clamp(0.6 + 4.0 * y, 0.2, 1.0), warm = clamp(y * 6.0, 0.0, 1.0);
       material.diffuse *= pow(vec3(d, d * (0.84 + 0.16 * warm), d * (0.72 + 0.28 * warm)), vec3(2.2)); // colours are linear here
+      // haze: the land fades into the air, more through the thick low air than looking down from high up
+      vec3 inv = vec3(1.0 / 6378137.0, 1.0 / 6378137.0, 1.0 / 6356752.3), c = czm_viewerPositionWC, u = normalize(p), v = normalize(c);
+      float hp = length(p) - inversesqrt(dot(u * u, inv * inv)), hc = length(c) - inversesqrt(dot(v * v, inv * inv)), H = 1600.0;
+      float avg = abs(hc - hp) > 1.0 ? H * (exp(-hp / H) - exp(-hc / H)) / (hc - hp) : exp(-hp / H);
+      float f = 1.0 - exp(-5.5e-5 * length(fsInput.attributes.positionEC) * avg);
+      vec3 haze = mix(vec3(0.002, 0.0025, 0.004), mix(vec3(0.52, 0.36, 0.25), vec3(0.60, 0.67, 0.78), warm), clamp(0.25 + 5.0 * y, 0.0, 1.0));
+      material.diffuse = mix(material.diffuse, haze, f);
     }`});
     photo = scene.primitives.add(t); photoGen++;
+    // the terrain stays for the physics, but unseen: where it pokes through Google's world it would show unhazed patches
+    globe.translucency.enabled = true; globe.translucency.frontFaceAlpha = globe.translucency.backFaceAlpha = 0;
     if (osm) { scene.primitives.remove(osm); osm = null; }
   } catch (err) {
     if (!osm) osm = scene.primitives.add(await Cesium.createOsmBuildingsAsync().catch(() => new Cesium.PrimitiveCollection()));
@@ -262,7 +278,7 @@ function updateRunways(now) {
   if (now > rwCheck && !loading) { // every few seconds (not while loading: the ground is not there yet): light the runways within 40 km (again, when the 3D world changed)
     rwCheck = now + 3000;
     for (const rw of runways) if (rw.ready && rw.gen !== photoGen) { scene.primitives.remove(rw.bb); runways.splice(runways.indexOf(rw), 1); rw.ap.rwLit = null; }
-    for (const a of AIRPORTS) if (!a.rwLit && Cesium.Cartesian3.distance(cam, Cesium.Cartesian3.fromDegrees(a.lon, a.lat, a.ft * 0.3048, ell, c3)) < 40000) buildRunway(a);
+    for (const a of AIRPORTS) if (!a.rwLit && a.end && Cesium.Cartesian3.distance(cam, Cesium.Cartesian3.fromDegrees(a.lon, a.lat, a.ft * 0.3048, ell, c3)) < 40000) buildRunway(a);
   }
   const night = clamp((0.12 - sunLocal(tmp).y) / 0.08, 0, 1), rab = Math.floor((now / 500) % 1 * 20); // the rabbit runs in twice a second
   for (const rw of runways) {
@@ -290,6 +306,129 @@ function updateRunways(now) {
     }
   }
 }
+
+// ---------- clouds: real 3D cumulus, drawn by marching through a cloud layer in a post-process (K: clear, a few, many) ----------
+const WEATHER = ['Onbewolkt', 'Wat wolken', 'Veel wolken'];
+let weather = +(localStorage.weather || 1);
+const CLOUD_FS = `
+uniform sampler2D depthTexture;
+uniform vec3 u_rel, u_up, u_east, u_north; // the camera in metres east/north of the anchor; camera up; anchor east and north
+uniform float u_hc, u_base, u_top, u_cover;
+uniform vec2 u_wind;
+in vec2 v_textureCoordinates;
+const float R = 6371000.0;
+float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float noise(vec3 x) {
+  vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+float dens(vec3 p, bool detail, float t) { // 0 = clear air, 1 = the thick of a cloud
+  float hf = (p.z - u_base) / (u_top - u_base);
+  if (hf < 0.0 || hf > 1.0) return 0.0;
+  vec2 wp = p.xy + 700.0 * vec2(noise(vec3(p.xy / 2600.0, 1.3)), noise(vec3(p.xy / 2600.0, 7.9))); // irregular, not round
+  vec3 q = vec3(wp / 3000.0, 0.37);
+  float cell = noise(q) * 0.55 + noise(q * 2.13 + 5.3) * 0.3 + noise(q * 0.21 + 1.7) * 0.15; // cells, and clearer or busier regions
+  float c = smoothstep(1.0 - u_cover, 1.0 - u_cover + 0.3, cell); // how much cloud stands above this spot
+  if (c < 0.02) return 0.0;
+  float d = c * smoothstep(0.0, 0.06, hf) * (1.0 - smoothstep(c * 0.5, c, hf)); // a flat base and a round top: big cells grow tall
+  if (!detail || d <= 0.0) return d;
+  vec3 r = p / 380.0;
+  float n = noise(r) * 0.55 + noise(r * 2.9 + 3.1) * 0.3;
+  if (t < 9000.0) n += noise(r * 8.3 + 1.3) * 0.15; else n += 0.075; // cauliflower bumps, close by
+  return clamp((d - n * (0.95 - 0.35 * hf)) * 3.2, 0.0, 1.0); // billowing edges
+}
+vec2 hitH(float H, float dz) { // where the ray is at height H over the curved earth: t*t/(2R) + dz*t + (hc - H) = 0
+  float a = 0.5 / R, c = u_hc - H, disc = dz * dz - 4.0 * a * c;
+  if (disc < 0.0) return vec2(-1.0);
+  float q = -0.5 * (dz + (dz >= 0.0 ? 1.0 : -1.0) * sqrt(disc));
+  if (abs(q) < 1e-9) return vec2(-1.0);
+  float t1 = q / a, t2 = c / q;
+  return vec2(min(t1, t2), max(t1, t2));
+}
+void main() {
+  out_FragColor = vec4(0.0);
+  if (u_cover <= 0.0) return;
+  // how far away the land or the plane is: the depth buffer is logarithmic (one frustum from 0.1 m)
+  float logZ = texture(depthTexture, v_textureCoordinates).r;
+  vec4 pn = czm_inverseProjection * vec4(v_textureCoordinates * 2.0 - 1.0, -1.0, 1.0);
+  vec3 dirEC = normalize(pn.xyz / pn.w);
+  float sceneT = logZ >= 1.0 ? 1e9 : (exp2(logZ * czm_log2FarDepthFromNearPlusOne) - 1.0 + czm_currentFrustum.x) / max(-dirEC.z, 1e-4);
+  vec3 dir = normalize((czm_inverseView * vec4(dirEC, 0.0)).xyz);
+  float dz = dot(dir, u_up);
+  vec2 T = hitH(u_top, dz), B = hitH(u_base, dz);
+  if (T.y <= 0.0) return;
+  float t0 = max(T.x, 0.0), t1 = T.y;
+  if (B.x < 0.0 && B.y > 0.0) t0 = max(t0, B.y); else if (B.x > t0) t1 = min(t1, B.x);
+  t1 = min(t1, min(sceneT, 150000.0));
+  if (t1 <= t0) return;
+  float jit = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453); // a random start per pixel: grain instead of stripes
+  vec2 dxy = vec2(dot(dir, u_east), dot(dir, u_north));
+  vec3 sun = czm_sunDirectionWC;
+  float sy = dot(sun, u_up), day = smoothstep(-0.12, 0.12, sy);
+  vec3 sunL = vec3(dot(sun, u_east), dot(sun, u_north), sy);
+  vec3 sunCol = mix(vec3(1.0, 0.45, 0.2), vec3(1.0, 0.97, 0.93), smoothstep(0.02, 0.3, sy)) * smoothstep(-0.05, 0.04, sy);
+  vec3 amb = mix(vec3(0.03, 0.035, 0.05), mix(vec3(0.5, 0.42, 0.45), vec3(0.6, 0.68, 0.8), smoothstep(0.0, 0.3, sy)), day);
+  float mu = dot(dir, sun), g = 0.6, phase = 0.05 + 0.9 * (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5) / 12.566; // bright edges towards the sun
+  vec3 col = vec3(0.0);
+  float Tr = 1.0, tw = 0.0, w = 0.0;
+  float t = t0 + jit * clamp(t0 * 0.012, 30.0, 600.0);
+  for (int i = 0; i < 80; i++) {
+    if (t > t1) break;
+    float ds = clamp(t * 0.012, 30.0, 600.0); // small steps close by, bigger far away
+    vec3 p = vec3(u_rel.xy + dxy * t + u_wind, u_hc + dz * t + t * t / (2.0 * R));
+    float d = dens(p, true, t);
+    t += ds;
+    if (d < 0.01) continue;
+    float lit = exp(-9.0 * dens(p + sunL * 260.0, false, t)); // how much sun gets in
+    float hf = (p.z - u_base) / (u_top - u_base);
+    vec3 L = sunCol * lit * phase * 15.0 + amb * (0.55 + 0.6 * hf);
+    float a = 1.0 - exp(-0.035 * d * ds);
+    col += Tr * a * L; tw += Tr * a * t; w += Tr * a;
+    Tr *= 1.0 - a;
+    if (Tr < 0.02) break;
+  }
+  float tm = tw / w, alpha = (1.0 - Tr) * (1.0 - smoothstep(90000.0, 150000.0, tm)); // no hard edge where the march stops
+  if (alpha < 0.004) return;
+  col *= alpha / (1.0 - Tr);
+  // far clouds fade into the haze, like the land does
+  float hm = u_hc + dz * tm, H = 1600.0, warm = clamp(sy * 6.0, 0.0, 1.0);
+  float avg = abs(u_hc - hm) > 1.0 ? H * (exp(-hm / H) - exp(-u_hc / H)) / (u_hc - hm) : exp(-hm / H);
+  float f = 1.0 - exp(-5.5e-5 * tm * avg);
+  vec3 haze = pow(mix(vec3(0.002, 0.0025, 0.004), mix(vec3(0.52, 0.36, 0.25), vec3(0.60, 0.67, 0.78), warm), clamp(0.25 + 5.0 * sy, 0.0, 1.0)), vec3(1.0 / 2.2));
+  out_FragColor = vec4(mix(col, haze * alpha, f), alpha);
+}`;
+const cloudAnchor = new Cesium.Cartesian3(), cE = new Cesium.Cartesian3(), cN = new Cesium.Cartesian3(), cUp = new Cesium.Cartesian3(), cRel = new Cesium.Cartesian3();
+const cWind = new Cesium.Cartesian2(), cM = new Cesium.Matrix4();
+let cloudBase = 1000;
+function anchorClouds(lon, lat, ground) { // the clouds hang over the land, not around the camera
+  Cesium.Cartesian3.fromDegrees(lon, lat, 0, ell, cloudAnchor);
+  Cesium.Transforms.eastNorthUpToFixedFrame(cloudAnchor, ell, cM);
+  cE.x = cM[0]; cE.y = cM[1]; cE.z = cM[2]; cN.x = cM[4]; cN.y = cM[5]; cN.z = cM[6];
+  cloudBase = ground;
+}
+anchorClouds(4.5, 50.9, 80);
+const cloudFX = scene.postProcessStages.add(new Cesium.PostProcessStageComposite({inputPreviousStageTexture: false, stages: [
+  new Cesium.PostProcessStage({name: 'bbClouds', fragmentShader: CLOUD_FS, textureScale: 0.5, uniforms: { // half size: four times less work
+    u_rel: () => { const c = viewer.camera.positionWC; Cesium.Cartesian3.subtract(c, cloudAnchor, cRel);
+      return Cesium.Cartesian3.fromElements(Cesium.Cartesian3.dot(cRel, cE), Cesium.Cartesian3.dot(cRel, cN), 0, cRel); },
+    u_up: () => ell.geodeticSurfaceNormal(viewer.camera.positionWC, cUp),
+    u_east: () => cE, u_north: () => cN,
+    u_hc: () => viewer.camera.positionCartographic.height,
+    u_base: () => cloudBase + (weather === 2 ? 900 : 1200),
+    u_top: () => cloudBase + (weather === 2 ? 2500 : 2400),
+    u_cover: () => [0, 0.52, 0.74][weather],
+    u_wind: () => Cesium.Cartesian2.fromElements(performance.now() * 0.006, performance.now() * 0.002, cWind), // a light breeze
+  }}),
+  new Cesium.PostProcessStage({name: 'bbCloudMix', uniforms: {cloudTexture: 'bbClouds'}, fragmentShader: `
+uniform sampler2D colorTexture;
+uniform sampler2D cloudTexture;
+in vec2 v_textureCoordinates;
+void main() {
+  vec4 c = texture(cloudTexture, v_textureCoordinates);
+  out_FragColor = vec4(texture(colorTexture, v_textureCoordinates).rgb * (1.0 - c.a) + c.rgb, 1.0);
+}`}),
+]}));
 
 // ---------- local frame: three.js axes x = east, y = up, z = south, re-centred under the plane every frame ----------
 const G = new V3(), E = new V3(), N = new V3(), U = new V3(), B = new THREE.Matrix4(), Bold = new THREE.Matrix4(), R4 = new THREE.Matrix4();
@@ -339,7 +478,10 @@ function setCam(m) {
   camReady = false; towerSet = false; viewer.camera.frustum.fov = m === 0 || m === 5 ? cockpitFov : Math.PI / 3;
 }
 
+let keysAuto = true, flashT = 0;
+function flash(text) { const f = $('flash'); f.textContent = text; f.hidden = false; clearTimeout(flashT); flashT = setTimeout(() => { f.hidden = true; }, 1800); }
 async function start(ap) {
+  if (keysAuto) setTimeout(() => { if (keysAuto) document.body.classList.add('nokeys'); }, 30000);
   airport = ap; loading = true; S.paused = true; S.crashed = false;
   showOverlay(ap.name, 'Kaart en reliëf laden…', false);
   const h0 = Math.PI / 180 * ap.hdg, lat = ap.lat + 40 * Math.cos(h0) / 111320;
@@ -349,6 +491,7 @@ async function start(ap) {
     const [s] = await Cesium.sampleTerrainMostDetailed(tp, [Cesium.Cartographic.fromDegrees(lon, lat)]);
     if (Number.isFinite(s.height)) h = s.height;
   } catch (err) { /* keep the published elevation */ }
+  anchorClouds(lon, lat, h); cloudFX.enabled = weather > 0;
   geoid = h - ap.ft * 0.3048; // terrain heights are above the ellipsoid; the HUD shows feet above sea level
   Cesium.Cartesian3.fromDegrees(lon, lat, h + GEAR, ell, P);
   setFrame(P);
@@ -381,6 +524,8 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyF' && !e.repeat) sw.flaps = Math.max(0, Math.min(2, sw.flaps + (e.shiftKey ? -1 : 1)));
   if (e.code === 'KeyB' && e.shiftKey && !e.repeat) sw.park ^= 1;
   if (e.code === 'KeyV' && !e.repeat) loadPlane((pi + 1) % PLANES.length);
+  if (e.code === 'KeyK' && !e.repeat) { weather = (weather + 1) % 3; localStorage.weather = weather; cloudFX.enabled = weather > 0; flash(WEATHER[weather]); }
+  if (e.code === 'KeyH' && !e.repeat) { keysAuto = false; document.body.classList.toggle('nokeys'); }
   if (e.code === 'KeyM') muted = !muted; // updateSound fades it in or out
   if (e.code === 'KeyP' && !S.crashed && !loading && $('overlay').style.display === 'none') S.paused = !S.paused;
   if (e.code === 'KeyR' && airport && !loading) start(airport);
