@@ -115,20 +115,42 @@ const scene = viewer.scene, globe = scene.globe, ell = Cesium.Ellipsoid.WGS84;
 scene.screenSpaceCameraController.enableInputs = false;
 globe.depthTestAgainstTerrain = true;
 scene.moon.show = false; // drawn as a dark disc in daylight
-// always daylight: the sky and haze follow the sun
+// the sky, haze and ground light follow the real sun: sunset colours, and a dark starry sky at night
+globe.enableLighting = true; globe.dynamicAtmosphereLightingFromSun = true;
+globe.lightingFadeOutDistance = 1; globe.lightingFadeInDistance = 2; // light the ground by the sun even close up (Cesium only does it from space)
 const noon = new Date(); noon.setUTCHours(15, 0, 0, 0);
 viewer.clock.currentTime = Cesium.JulianDate.fromDate(noon);
 viewer.clock.shouldAnimate = true;
-Cesium.createOsmBuildingsAsync().then(b => scene.primitives.add(b)).catch(() => {});
+// Google's photorealistic 3D world: real runways, buildings and trees. The terrain stays underneath for the physics.
+// Until it loads you get the aerial photos with simple OSM buildings. The demo key is shared by everyone and often over
+// Google's per-minute limit (error 429), so it tries again every minute, ten times.
+let photo = null, osm = null, photoTries = 0, groundOff = 0, offGoal = 0;
+async function tryPhoto() {
+  try {
+    const t = await Cesium.createGooglePhotorealistic3DTileset();
+    // the photos have daylight baked in: full colour by day, warmer and darker around sunset, dim at night
+    t.customShader = new Cesium.CustomShader({fragmentShaderText: `void fragmentMain(FragmentInput fsInput, inout czm_modelMaterial material) {
+      float y = dot(czm_sunDirectionWC, normalize(fsInput.attributes.positionWC)); // sine of the sun's height
+      float d = clamp(0.6 + 4.0 * y, 0.2, 1.0), warm = clamp(y * 6.0, 0.0, 1.0);
+      material.diffuse *= pow(vec3(d, d * (0.84 + 0.16 * warm), d * (0.72 + 0.28 * warm)), vec3(2.2)); // colours are linear here
+    }`});
+    photo = scene.primitives.add(t);
+    if (osm) { scene.primitives.remove(osm); osm = null; }
+  } catch (err) {
+    if (!osm) osm = scene.primitives.add(await Cesium.createOsmBuildingsAsync().catch(() => new Cesium.PrimitiveCollection()));
+    if (++photoTries < 10) setTimeout(tryPhoto, 60000);
+  }
+}
+await tryPhoto();
 // Aircraft to choose from (V). eye: pilot's eye [forward, up] in metres from the physics point; len sizes the outside cameras.
 // A220: made in Blender by models/make_airbus.py. A320, A350, A380: Sketchfab models (CC-BY 4.0, see README),
 // prepared by models/prep_model.py. They all still fly with the small plane's flight model.
 const PLANES = [
-  {name: 'Propvliegtuig', url: 'Cesium_Air.glb', scale: 0.6, eye: [2, 1.4], len: 13, cabin: {type: 'kingair', at: [0.3, 1.25], hw: 0.8}},
-  {name: 'A220-300', url: 'models/A220.glb', scale: 1, eye: [15.8, 2.4], len: 38.7, cabin: {type: 'a220', at: [1.0, 2.35], hw: 1.8}},
-  {name: 'A320 Lufthansa', url: 'models/A320.glb', scale: 1, eye: [15.3, 2.9], len: 37.6, cabin: {type: 'a320', at: [1.0, 2.85], hw: 2.0}},
-  {name: 'A350-900', url: 'models/A350.glb', scale: 1, eye: [29.0, 4.6], len: 66.8, cabin: {type: 'a350', at: [1.5, 4.5], hw: 3.0}},
-  {name: 'A380-800', url: 'models/A380.glb', scale: 1, eye: [27.8, 6.7], len: 72.7, cabin: {type: 'a380', at: [2.0, 5.0], hw: 3.6}},
+  {name: 'Propvliegtuig', url: 'Cesium_Air.glb', scale: 0.6, eye: [2, 1.4], len: 13, cabin: {type: 'kingair', at: [0.3, 1.25], hw: 0.8}, lights: {tip: [-1, 7.6, 0.8], tail: [-6.8, 0.3], top: 0.8, bottom: -0.7, land: [0.3, 2.4, 0.1], nose: [2.35, -0.5]}},
+  {name: 'A220-300', url: 'models/A220.glb', scale: 1, eye: [15.8, 2.4], len: 38.7, cabin: {type: 'a220', at: [1.0, 2.35], hw: 1.8}, lights: {tip: [-3.2, 17.45, 2.7], tail: [-19.3, 3.06], top: 4.15, bottom: 0.34, land: [1.6, 4, 0.5], nose: [14.85, -0.2]}},
+  {name: 'A320 Lufthansa', url: 'models/A320.glb', scale: 1, eye: [15.3, 2.9], len: 37.6, cabin: {type: 'a320', at: [1.0, 2.85], hw: 2.0}, lights: {tip: [-3.4, 16.9, 2.4], tail: [-19.7, 3.17], top: 4.39, bottom: -0.09, land: [2, 6, 0.5], nose: [12.97, -0.15]}},
+  {name: 'A350-900', url: 'models/A350.glb', scale: 1, eye: [29.0, 4.6], len: 66.8, cabin: {type: 'a350', at: [1.5, 4.5], hw: 3.0}, lights: {tip: [-13.1, 32, 7], tail: [-34.3, 4.5], top: 7, bottom: 1, land: [3, 6, 1.1], nose: [27.97, -0.2]}},
+  {name: 'A380-800', url: 'models/A380.glb', scale: 1, eye: [27.8, 6.7], len: 72.7, cabin: {type: 'a380', at: [2.0, 5.0], hw: 3.6}, lights: {tip: [-19.2, 39.6, 6.9], tail: [-40.2, 7.2], top: 10.46, bottom: 1, land: [3, 7, 1.4], nose: [27.5, -0.15]}},
 ];
 let pi = Math.min(+localStorage.plane || 0, PLANES.length - 1), plane = PLANES[pi], model = null;
 async function loadPlane(i) {
@@ -139,6 +161,42 @@ async function loadPlane(i) {
   m.clippingPlanes = new Cesium.ClippingPlaneCollection({planes: [new Cesium.ClippingPlane(new Cesium.Cartesian3(0, 1, 0), -p.cabin.hw)], enabled: false, edgeWidth: 0});
   m.readyEvent.addEventListener(() => setEngine(engineOn));
   $('plane').textContent = p.name; od = Math.max(45, 2.2 * p.len); camReady = false; towerSet = false;
+  buildLights(p.lights);
+}
+// ---------- outside lights, on the cockpit switches ----------
+const glow = (() => { // a soft round glow, tinted per light
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.12, 'rgba(255,255,255,.95)');
+  r.addColorStop(0.35, 'rgba(255,255,255,.3)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 64, 64); return c;
+})();
+const lightBB = scene.primitives.add(new Cesium.BillboardCollection({scene})), lamps = [], lampCol = new Cesium.Color();
+function buildLights(L) {
+  lightBB.removeAll(); lamps.length = 0;
+  const add = (kind, f, r, u, css, px) => lamps.push({kind, f, r, u, px, col: Cesium.Color.fromCssColorString(css),
+    b: lightBB.add({image: glow, show: false, eyeOffset: new Cesium.Cartesian3(0, 0, -1.5), // a little towards you, so the wing doesn't cut it
+      scaleByDistance: new Cesium.NearFarScalar(20, 1, 3000, 0.3)})});
+  const [tf, th, tu] = L.tip;
+  add('nav', tf, -th, tu, '#ff2d20', 26); add('nav', tf, th, tu, '#2cff6a', 26); add('nav', L.tail[0], 0, L.tail[1], '#ffffff', 20); // red left, green right, white tail
+  add('strobe', tf - 0.3, -th, tu, '#ffffff', 64); add('strobe', tf - 0.3, th, tu, '#ffffff', 64); add('strobe', L.tail[0] - 0.2, 0, L.tail[1], '#ffffff', 48);
+  add('beacon', 0.5, 0, L.top, '#ff2418', 34); add('beacon', 0.5, 0, L.bottom, '#ff2418', 34);
+  add('land', L.land[0], -L.land[1], L.land[2], '#fff4dc', 70); add('land', L.land[0], L.land[1], L.land[2], '#fff4dc', 70);
+  add('taxi', L.nose[0], 0, L.nose[1], '#fff4dc', 44);
+}
+function updateLights(now) {
+  const t = now / 1000, on = powered() && camMode !== 0 && !!plane.lights; // in the cockpit the plane itself isn't drawn
+  const dark = clamp(1 - 5 * sunLocal(tmp).y, 0.4, 1); // by day the steady lights are faint; strobes always flash bright
+  const strobe = (t % 1.2 < 0.06 || (t % 1.2 > 0.16 && t % 1.2 < 0.22)) ? 1 : 0, beacon = Math.max(0, Math.sin(t * 2 * Math.PI)) ** 4;
+  for (const l of lamps) {
+    const k = !on ? 0 : l.kind === 'nav' ? sw.nav * dark : l.kind === 'strobe' ? sw.strobe * strobe : l.kind === 'beacon' ? sw.beacon * beacon * dark
+      : l.kind === 'land' ? sw.land * dark : sw.taxi * dark * (gearPos > 0.95 ? 1 : 0); // the taxi light sits on the nose gear
+    l.b.show = k > 0.02;
+    if (!l.b.show) continue;
+    l.b.position = toC3(toECEF(w1.copy(S.pos).addScaledVector(fwd, l.f).addScaledVector(right, l.r).addScaledVector(up, l.u), w2));
+    const c = Cesium.Color.clone(l.col, lampCol); c.alpha = Math.min(1, k); l.b.color = c;
+    l.b.width = l.b.height = l.px * (0.6 + 0.4 * k);
+  }
 }
 
 // ---------- local frame: three.js axes x = east, y = up, z = south, re-centred under the plane every frame ----------
@@ -154,11 +212,12 @@ function setFrame(p) {
 }
 const toECEF = (v, out) => out.copy(v).applyMatrix4(B).add(G);
 let lastGround = 0;
+const lightCol = new Cesium.Cartesian3(), iblF = new Cesium.Cartesian2();
 function groundY(x, z) {
   toECEF(w1.set(x, 0, z), w2);
   Cesium.Cartographic.fromCartesian(toC3(w2), ell, carto);
   const h = globe.getHeight(carto);
-  return h === undefined ? lastGround : (lastGround = h);
+  return h === undefined ? lastGround : (lastGround = h + groundOff);
 }
 
 // ---------- state & input ----------
@@ -207,7 +266,14 @@ async function start(ap) {
   camReady = false; towerSet = false;
   if (model.ready) setEngine(true); else engineOn = true;
   const t0 = performance.now();
-  while (!globe.tilesLoaded && performance.now() - t0 < 12000) await new Promise(r => setTimeout(r, 200));
+  while ((!globe.tilesLoaded || (photo && !photo.tilesLoaded)) && performance.now() - t0 < 12000) await new Promise(r => setTimeout(r, 200));
+  groundOff = offGoal = 0;
+  if (photo) try {
+    const [c] = await scene.sampleHeightMostDetailed([Cesium.Cartographic.fromDegrees(lon, lat)], [model]);
+    if (Number.isFinite(c.height) && c.height > h) {
+      groundOff = offGoal = c.height - h; geoid += groundOff; S.pos.y += groundOff; lastGround = h + groundOff;
+    }
+  } catch (err) { /* stay on the terrain */ }
   loading = false;
   hideOverlay();
 }
@@ -389,7 +455,7 @@ const headQ = new Q(), headE = new THREE.Euler();
 await loadPlane(pi);
 function keepAboveGround(v, margin) {
   Cesium.Cartographic.fromCartesian(toC3(v), ell, carto);
-  const gh = globe.getHeight(carto);
+  const gh = globe.getHeight(carto) + groundOff;
   if (gh !== undefined && carto.height < gh + margin) {
     carto.height = gh + margin; const c = Cesium.Cartographic.toCartesian(carto, ell, c3); v.set(c.x, c.y, c.z);
   }
@@ -812,6 +878,11 @@ function hud(dt) {
   $('vs').textContent = Math.round(S.vel.y * 196.85 / 10) * 10 + ' ft/min';
   $('thr').textContent = engineOn ? Math.round(S.thr * 100) + '%' : 'Motor uit';
   $('gasbar').style.width = S.thr * 100 + '%';
+  { // the plane gets darker after sunset too (by day the sun is 2x white); its own lights stay bright
+    const k = clamp(0.25 + 4 * sunLocal(tmp).y, 0.1, 1);
+    model.lightColor = Cesium.Cartesian3.fromElements(2 * k, 2 * k, 2 * k, lightCol);
+    model.imageBasedLighting.imageBasedLightingFactor = Cesium.Cartesian2.fromElements(k, k, iblF);
+  }
   $('cfg').textContent = (gearPos > 0.999 ? 'uit' : gearPos < 0.001 ? 'in' : '…') + ' · ' + ['op', 'nadering', 'landing'][sw.flaps];
   $('warn').style.display = stalled ? 'block' : 'none';
   if (audio) {
@@ -820,13 +891,27 @@ function hud(dt) {
     audio.g.gain.setTargetAtTime(muted || S.paused || n1 < 0.08 ? 0 : 0.015 + spool * 0.04, t, 0.1);
   }
 }
+// twice a second, while low: how far Google's 3D surface lies above the terrain right under the plane
+let sampling = false, sampleAt = 0;
+function sampleGround(now) {
+  if (!photo || loading || sampling || now < sampleAt || S.pos.y - lastGround > 400) return;
+  sampleAt = now + 500;
+  const c0 = Cesium.Cartographic.fromCartesian(toC3(toECEF(S.pos, w2)), ell);
+  if (!c0) return;
+  sampling = true;
+  scene.sampleHeightMostDetailed([c0], [model]).then(([c]) => {
+    const g = globe.getHeight(c);
+    if (Number.isFinite(c.height) && g !== undefined) offGoal = Math.max(0, c.height - g);
+  }).catch(() => {}).finally(() => { sampling = false; });
+}
 let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (airport) {
+    sampleGround(now); groundOff += S.ground ? clamp(offGoal - groundOff, -dt, dt) : offGoal - groundOff; // no jumps while rolling
     if (!S.paused) { for (let i = 0; i < 3 && !S.crashed; i++) step(dt / 3); recentre(); }
     fwd.set(0, 0, -1).applyQuaternion(S.q); up.set(0, 1, 0).applyQuaternion(S.q); right.set(1, 0, 0).applyQuaternion(S.q);
-    placeModel(); updateCamera(S.paused ? 1 : dt); hud(dt);
+    placeModel(); updateLights(now); updateCamera(S.paused ? 1 : dt); hud(dt);
   }
   viewer.resize(); viewer.render();
   requestAnimationFrame(frame);
