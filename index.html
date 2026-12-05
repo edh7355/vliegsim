@@ -243,8 +243,10 @@ function step(dt) {
 
   // ground (shortcut: the sea counts as ground, so you can "land" on water; needs Cesium's water mask to fix)
   const floor = groundY(S.pos.x, S.pos.z);
+  // finer terrain tiles can lower the ground under a parked or rolling plane: follow it down instead of falling
+  if (S.ground && S.vel.y <= 0 && S.pos.y > floor + GEAR && S.pos.y < floor + GEAR + 30) S.pos.y = floor + GEAR;
   S.ground = S.pos.y <= floor + GEAR + 0.05;
-  if (S.pos.y < floor + GEAR) {
+  if (S.pos.y <= floor + GEAR) {
     eul.setFromQuaternion(S.q);
     const x = S.pos.x, z = S.pos.z;
     tmp.set(groundY(x - 4, z) - groundY(x + 4, z), 8, groundY(x, z - 4) - groundY(x, z + 4)).normalize();
