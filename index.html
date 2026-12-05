@@ -37,16 +37,46 @@ button{font:700 16px Figtree,system-ui;color:#08223a;background:#fff;border:0;bo
 #choices button:hover{background:rgba(255,255,255,.24)}
 button:focus-visible{outline:3px solid #3ddc84;outline-offset:3px}
 #credits{position:fixed;top:6px;right:10px;max-width:60vw;font-size:11px;opacity:.8;text-align:right}
-/* cockpit: window frame over the view, instrument panel below it */
+/* cockpit: window frame over the view, and a panel drawn after the King Air 350 G1000 (own drawing, no brand names) */
 #frame,#panel{display:none}
 body.cockpit #frame{display:block;position:fixed;inset:0;pointer-events:none}
 body.cockpit #frame svg{width:100%;height:100%}
-body.cockpit #panel{display:flex;position:fixed;left:0;right:0;bottom:0;height:clamp(200px,35vh,360px);justify-content:center;align-items:stretch;gap:18px;padding:20px 16px 14px;background:linear-gradient(#2c3137,#1a1d21)}
-#panel .glare{position:absolute;left:-2%;right:-2%;top:-22px;height:30px;background:#14171a;border-radius:50% 50% 0 0/100% 100% 0 0}
-#panel canvas{height:100%;border:7px solid #0b0c0e;border-radius:10px;background:#000;box-shadow:0 0 0 1px #3a3f45,0 6px 14px rgba(0,0,0,.5)}
-#pfd{aspect-ratio:4/3}#eis{aspect-ratio:160/300}
+body.cockpit #panel{display:flex;flex-direction:column;position:fixed;left:0;right:0;bottom:0;height:clamp(260px,47vh,520px);background:linear-gradient(#2a2e33,#181a1d 75%)}
 body.cockpit #hud,body.cockpit #keys,body.cockpit #warn{display:none!important}
-@media(max-width:700px){#keys{display:none}#hud{gap:6px 14px}#hud div b{font-size:19px}#eis{display:none}}
+.shield{flex:none;height:42px;margin:-16px -4% 0;padding:14px 4% 0;display:flex;align-items:center;justify-content:center;gap:clamp(16px,6vw,120px);background:linear-gradient(#24282d,#0e1012);border-radius:50% 50% 0 0/16px 16px 0 0;box-shadow:0 5px 12px rgba(0,0,0,.55)}
+.lamp{font:800 9px/1 Figtree,system-ui;letter-spacing:.05em;color:#474d55;background:#1a1d21;border:1px solid #08090a;border-radius:3px;padding:5px 7px;white-space:nowrap;text-align:center}
+.lamp.w.on{color:#fff;background:#c8231d;box-shadow:0 0 10px rgba(255,59,48,.7)}
+.lamp.c.on{color:#241900;background:#f0b000;box-shadow:0 0 10px rgba(255,196,0,.6)}
+.master{display:flex;gap:6px}
+.master .lamp{min-height:0;padding:7px 10px;font-size:10px;border-radius:5px}
+.master .lamp.on{animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{filter:brightness(.4)}}
+.apk{display:flex;gap:4px;align-items:center;padding:4px 8px;background:#0b0c0e;border-radius:6px}
+.apk span{font:700 9px/1 Figtree,system-ui;color:#c4cad1;background:linear-gradient(#3b4148,#25292e);border-radius:3px;padding:5px 6px;box-shadow:0 1px 0 #000}
+.apk i{width:8px}
+.dus{flex:1;min-height:0;display:flex;justify-content:center;align-items:flex-start;gap:12px;padding:12px 14px clamp(70px,11vh,130px)}
+.du,.stby{flex:none;position:relative;background:linear-gradient(#2c3137,#1b1e22);border-radius:12px;box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 6px 14px rgba(0,0,0,.55)}
+.du{height:min(100%,calc(18vw + 30px));padding:8px 22px 22px}
+.du.side{height:min(86%,calc(14.5vw + 30px))}
+.du canvas{display:block;height:100%;aspect-ratio:4/3;border-radius:3px;background:#000;box-shadow:0 0 0 2px #08090a}
+/* bezel knobs left and right, and the row of softkeys under the screen */
+.du::before{content:'';position:absolute;inset:0;pointer-events:none;background:
+  radial-gradient(circle,#5b626b 0 3.5px,#202328 4.5px 6.5px,transparent 7.5px) left 3px top 10px/16px 16px no-repeat,
+  radial-gradient(circle,#5b626b 0 3.5px,#202328 4.5px 6.5px,transparent 7.5px) left 3px top 38%/16px 16px no-repeat,
+  radial-gradient(circle,#5b626b 0 3.5px,#202328 4.5px 6.5px,transparent 7.5px) left 3px bottom 26px/16px 16px no-repeat,
+  radial-gradient(circle,#5b626b 0 3.5px,#202328 4.5px 6.5px,transparent 7.5px) right 3px top 10px/16px 16px no-repeat,
+  radial-gradient(circle,#5b626b 0 3.5px,#202328 4.5px 6.5px,transparent 7.5px) right 3px top 38%/16px 16px no-repeat,
+  radial-gradient(circle,#5b626b 0 3.5px,#202328 4.5px 6.5px,transparent 7.5px) right 3px bottom 26px/16px 16px no-repeat}
+.du::after{content:'';position:absolute;left:24px;right:24px;bottom:6px;height:10px;border-radius:2px;background:linear-gradient(90deg,#464c54 0 78%,transparent 0) 0 0/calc(100% / 12) 100%}
+.stby{height:min(50%,8vw);aspect-ratio:1;padding:6px}
+.stby canvas{display:block;width:100%;height:100%;border-radius:8px;background:#000}
+#annun{flex:none;display:grid;gap:4px;padding:6px;background:#0f1114;border-radius:8px;box-shadow:inset 0 0 0 1px #2a2e33}
+.yoke,.ped{position:absolute;left:50%;top:calc(100% + 6px);overflow:visible;pointer-events:none;transform:translateX(-50%)}
+.yoke{width:clamp(150px,15vw,250px);transform-origin:50% 40%}
+.ped{width:clamp(120px,11vw,190px)}
+@media(prefers-reduced-motion:reduce){.master .lamp.on{animation:none}}
+@media(max-width:1000px){.du.r,#annun{display:none}}
+@media(max-width:700px){#keys{display:none}#hud{gap:6px 14px}#hud div b{font-size:19px}.du.mfd,.stby,.apk{display:none}.du.side{height:86%}}
 </style>
 </head>
 <body>
@@ -59,7 +89,48 @@ body.cockpit #hud,body.cockpit #keys,body.cockpit #warn{display:none!important}
     <path d="M49.3 4.5H50.7L50.5 72H49.5Z"/>
   </g>
 </svg></div>
-<div id="panel"><div class="glare"></div><canvas id="pfd" aria-label="Vlieginstrumenten"></canvas><canvas id="eis" aria-label="Motorscherm"></canvas></div>
+<div id="panel">
+  <div class="shield">
+    <div class="master"><button class="lamp w mw" aria-label="Alarm bevestigen">ALARM</button><button class="lamp c mc" aria-label="Opgelet bevestigen">OPGELET</button></div>
+    <div class="apk" aria-hidden="true"><span>HDG</span><span>NAV</span><span>APR</span><span>VS</span><span>FLC</span><span>ALT</span><i></i><span>YD</span><span>AP</span></div>
+    <div class="master"><button class="lamp w mw" aria-label="Alarm bevestigen">ALARM</button><button class="lamp c mc" aria-label="Opgelet bevestigen">OPGELET</button></div>
+  </div>
+  <div class="dus">
+    <div class="du side"><canvas id="pfd" aria-label="Vlieginstrumenten"></canvas>
+      <svg class="yoke" id="yokeL" viewBox="0 0 240 150" aria-hidden="true">
+        <rect x="110" y="66" width="20" height="220" rx="5" fill="#121417"/>
+        <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M120 64H64Q38 64 34 40L31 12M120 64H176Q202 64 206 40L209 12" stroke="#08090b" stroke-width="19"/>
+          <path d="M120 64H64Q38 64 34 40L31 12M120 64H176Q202 64 206 40L209 12" stroke="#2c3137" stroke-width="14"/>
+          <path d="M120 64H64Q38 64 34 40L31 12M120 64H176Q202 64 206 40L209 12" stroke="rgba(255,255,255,.14)" stroke-width="2.5" transform="translate(0 -4)"/>
+          <path d="M31 12L34 40M209 12L206 40" stroke="#141619" stroke-width="17"/>
+        </g>
+        <circle cx="31" cy="15" r="3.5" fill="#b3261e"/><circle cx="209" cy="15" r="3.5" fill="#b3261e"/>
+        <rect x="86" y="44" width="68" height="36" rx="10" fill="#1d2126" stroke="#08090b" stroke-width="2"/>
+        <rect x="97" y="52" width="46" height="19" rx="3" fill="#040404"/>
+        <text class="clk" x="120" y="62" text-anchor="middle" dominant-baseline="middle" fill="#ffb02e" font-size="12" font-weight="700" font-family="Figtree,system-ui">--:--</text>
+      </svg>
+    </div>
+    <div class="stby"><canvas id="stby" aria-label="Reserve-instrument"></canvas></div>
+    <div class="du mfd"><canvas id="mfd" aria-label="Motoren en kaart"></canvas>
+      <svg class="ped" viewBox="0 0 180 130" aria-hidden="true">
+        <path d="M16 0H164L178 130H2Z" fill="#202429" stroke="#08090b" stroke-width="2"/>
+        <g fill="#8a929b" font-size="8" font-weight="700" font-family="Figtree,system-ui" text-anchor="middle"><text x="46" y="11">GAS</text><text x="93" y="11">PROP</text><text x="140" y="11">MOTOR</text></g>
+        <g fill="#060708"><rect x="33.5" y="18" width="5" height="80" rx="2.5"/><rect x="53.5" y="18" width="5" height="80" rx="2.5"/><rect x="81.5" y="18" width="5" height="80" rx="2.5"/><rect x="99.5" y="18" width="5" height="80" rx="2.5"/><rect x="127.5" y="18" width="5" height="80" rx="2.5"/><rect x="147.5" y="18" width="5" height="80" rx="2.5"/></g>
+        <g stroke="#08090b">
+          <g id="lvP" transform="translate(0 92)"><rect x="27" y="-6" width="18" height="12" rx="3" fill="#4a5159"/><rect x="47" y="-6" width="18" height="12" rx="3" fill="#4a5159"/></g>
+          <g transform="translate(0 22)"><rect x="77" y="-6" width="14" height="12" rx="3" fill="#2d66c9"/><rect x="95" y="-6" width="14" height="12" rx="3" fill="#2d66c9"/></g>
+          <g id="lvC" transform="translate(0 30)"><rect x="123" y="-6" width="14" height="12" rx="3" fill="#b8342a"/><rect x="143" y="-6" width="14" height="12" rx="3" fill="#b8342a"/></g>
+        </g>
+      </svg>
+    </div>
+    <div id="annun" aria-label="Waarschuwingslampen">
+      <span class="lamp w" id="a-oilL">L OLIEDRUK</span><span class="lamp w" id="a-oilR">R OLIEDRUK</span><span class="lamp w" id="a-stall">OVERTREK</span>
+      <span class="lamp c" id="a-genL">L GENERATOR</span><span class="lamp c" id="a-genR">R GENERATOR</span><span class="lamp c" id="a-brake">REMMEN</span>
+    </div>
+    <div class="du side r"><canvas id="pfd2" aria-label="Vlieginstrumenten copiloot"></canvas></div>
+  </div>
+</div>
 <div id="hud" class="glass">
   <div><span>Snelheid</span><b id="spd">0 kn</b></div>
   <div><span>Hoogte</span><b id="alt">0 ft</b></div>
@@ -167,7 +238,7 @@ const GEAR = 1.1, MASS = 1100, WING = 16.2, RHO = 1.225;
 const S = {pos: new V3(), vel: new V3(), q: new Q(), thr: 0, crashed: false, paused: true, ground: true, gam: 0};
 const ctl = {p: 0, r: 0, y: 0};
 const keys = {};
-let camMode = 1, invert = false, muted = true, airport = null, geoid = 0, loading = false, engineOn = true;
+let camMode = 1, invert = false, muted = true, airport = null, geoid = 0, loading = false, engineOn = true, n1 = 0;
 function setEngine(on) {
   engineOn = on;
   model.activeAnimations.removeAll(); // the propellers
@@ -193,7 +264,7 @@ async function start(ap) {
   geoid = h - ap.ft * 0.3048; // terrain heights are above the ellipsoid; the HUD shows feet above sea level
   Cesium.Cartesian3.fromDegrees(lon, lat, h + GEAR, ell, P);
   setFrame(P);
-  S.pos.set(0, h + GEAR, 0); S.vel.set(0, 0, 0); S.thr = 0; S.gam = 0; lastGround = h;
+  S.pos.set(0, h + GEAR, 0); S.vel.set(0, 0, 0); S.thr = 0; S.gam = 0; lastGround = h; n1 = 0.62;
   S.q.setFromAxisAngle(new V3(0, 1, 0), -h0);
   camReady = false; towerSet = false;
   if (model.ready) setEngine(true); else engineOn = true;
@@ -409,13 +480,20 @@ function updateCamera(dt) {
   Cesium.Cartesian3.fromElements(cup.x, cup.y, cup.z, cam.up);
   Cesium.Cartesian3.fromElements(crt.x, crt.y, crt.z, cam.right);
 }
-// ---------- glass cockpit: primary flight display and engine screen, drawn in 400×300 / 160×300 units ----------
+// ---------- glass cockpit after the King Air 350 G1000 (own drawing): two PFDs, a standby and an MFD ----------
+// every screen is drawn in units 300 high: 400 wide for the 4:3 screens, 300 for the square standby
 const DEG = 180 / Math.PI;
+const font = (px, wt = 600) => `${wt} ${px}px Figtree, system-ui`;
+const pad = n => String(n).padStart(3, '0'), p2 = n => String(n).padStart(2, '0');
+const MAGENTA = '#ff4af0', CYAN = '#34d8ff', GREY = '#9aa3ad', GREEN = '#2fbf5b', RED = '#e23b3b', AMBER = '#f2c230';
 function fit(c) {
-  const r = c.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2), w = Math.round(r.width * d), h = Math.round(r.height * d);
+  const r = c.getBoundingClientRect();
+  if (!r.width) return [null, 0]; // hidden on a narrow window
+  const d = Math.min(devicePixelRatio, 2), w = Math.round(r.width * d), h = Math.round(r.height * d);
   if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
   const g = c.getContext('2d'), s = h / 300; g.setTransform(s, 0, 0, s, 0, 0);
-  g.fillStyle = '#000'; g.fillRect(0, 0, w / s, 300); g.lineCap = 'round';
+  g.fillStyle = '#000'; g.fillRect(0, 0, w / s, 300);
+  g.lineCap = 'round'; g.lineJoin = 'round'; g.textBaseline = 'middle';
   return [g, w / s];
 }
 function readout(g, x, y, w, text, pointLeft) {
@@ -423,58 +501,67 @@ function readout(g, x, y, w, text, pointLeft) {
   g.beginPath(); g.rect(x, y - 13, w, 26);
   pointLeft ? (g.moveTo(x, y - 6), g.lineTo(x - 7, y), g.lineTo(x, y + 6)) : (g.moveTo(x + w, y - 6), g.lineTo(x + w + 7, y), g.lineTo(x + w, y + 6));
   g.fill(); g.stroke();
-  g.fillStyle = '#fff'; g.font = '700 16px Figtree, system-ui'; g.textAlign = 'center'; g.fillText(text, x + w / 2, y + 1);
+  g.fillStyle = '#fff'; g.font = font(16, 700); g.textAlign = 'center'; g.fillText(text, x + w / 2, y + 1);
 }
-function drawPFD(d) {
-  const [g, w] = fit($('pfd')), cx = w / 2, cy = 122, PPD = 5;
-  g.textBaseline = 'middle'; g.font = '600 11px Figtree, system-ui';
-  // horizon and pitch ladder
-  g.save(); g.beginPath(); g.rect(0, 0, w, 250); g.clip();
-  g.translate(cx, cy); g.rotate(d.bank); g.translate(0, d.pitch * PPD);
-  let gr = g.createLinearGradient(0, -260, 0, 0); gr.addColorStop(0, '#1a56c4'); gr.addColorStop(1, '#5d9ef0');
-  g.fillStyle = gr; g.fillRect(-w, -900, 2 * w, 900);
-  gr = g.createLinearGradient(0, 0, 0, 260); gr.addColorStop(0, '#8b5a2b'); gr.addColorStop(1, '#4a2e14');
-  g.fillStyle = gr; g.fillRect(-w, 0, 2 * w, 900);
-  g.strokeStyle = '#fff'; g.fillStyle = '#fff'; g.lineWidth = 1.5; g.textAlign = 'center';
-  g.beginPath(); g.moveTo(-w, 0); g.lineTo(w, 0); g.stroke();
+function segs(g, x, y, parts) { // [text, colour] pieces in the current font, centred on x
+  let px = x - parts.reduce((s, [t]) => s + g.measureText(t).width, 0) / 2;
+  g.textAlign = 'left';
+  for (const [t, col] of parts) { g.fillStyle = col; g.fillText(t, px, y); px += g.measureText(t).width; }
+}
+function tri(g, x1, y1, x2, y2, x3, y3) { g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.lineTo(x3, y3); g.fill(); }
+// sky, ground and horizon line, turned and shifted with the plane (leaves the transform at the horizon)
+function attitude(g, cx, cy, d, ppd, reach, sky, ground) {
+  g.translate(cx, cy); g.rotate(d.bank); g.translate(0, d.pitch * ppd);
+  g.fillStyle = sky; g.fillRect(-reach, -reach * 3, 2 * reach, reach * 3);
+  g.fillStyle = ground; g.fillRect(-reach, 0, 2 * reach, reach * 3);
+  g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(-reach, 0); g.lineTo(reach, 0); g.stroke();
+}
+
+function drawPFD(c, d) {
+  const [g, w] = fit(c); if (!g) return;
+  const cx = w / 2, cy = 128, PPD = 6;
+  // attitude over the whole screen, pitch ladder ±14° around the nose
+  g.save();
+  const sky = g.createLinearGradient(0, -320, 0, 0); sky.addColorStop(0, '#0b3f9a'); sky.addColorStop(1, '#3f86e0');
+  const gnd = g.createLinearGradient(0, 0, 0, 320); gnd.addColorStop(0, '#7a4b1c'); gnd.addColorStop(1, '#3e250c');
+  attitude(g, cx, cy, d, PPD, w, sky, gnd);
+  g.fillStyle = '#fff'; g.font = font(11); g.textAlign = 'center';
   for (let p = -90; p <= 90; p += 2.5) {
-    if (!p || Math.abs(p - d.pitch) > 21) continue;
-    const y = -p * PPD, L = p % 10 === 0 ? 34 : p % 5 === 0 ? 18 : 8;
-    g.beginPath(); g.moveTo(-L, y); g.lineTo(L, y); g.stroke();
+    if (!p || Math.abs(p - d.pitch) > 14) continue;
+    const y = -p * PPD, L = p % 10 === 0 ? 36 : p % 5 === 0 ? 18 : 9;
+    g.lineWidth = p % 10 ? 1.2 : 1.6; g.beginPath(); g.moveTo(-L, y); g.lineTo(L, y); g.stroke();
     if (p % 10 === 0) { g.fillText(Math.abs(p), -L - 12, y); g.fillText(Math.abs(p), L + 12, y); }
   }
   g.restore();
-  // bank scale (fixed) with a pointer that turns with the horizon
+  // roll scale (fixed) with a pointer that turns with the horizon, slip bar under it
+  const RR = 92;
   g.save(); g.translate(cx, cy); g.strokeStyle = '#fff'; g.fillStyle = '#fff'; g.lineWidth = 1.5;
-  g.beginPath(); g.arc(0, 0, 100, -Math.PI / 2 - 60 / DEG, -Math.PI / 2 + 60 / DEG); g.stroke();
+  g.beginPath(); g.arc(0, 0, RR, -Math.PI / 2 - 60 / DEG, -Math.PI / 2 + 60 / DEG); g.stroke();
   for (const a of [-60, -45, -30, -20, -10, 10, 20, 30, 45, 60]) {
-    const r = a / DEG - Math.PI / 2, L = Math.abs(a) % 30 === 0 ? 12 : 7;
-    g.beginPath(); g.moveTo(Math.cos(r) * 100, Math.sin(r) * 100); g.lineTo(Math.cos(r) * (100 + L), Math.sin(r) * (100 + L)); g.stroke();
+    const r = a / DEG - Math.PI / 2, L = Math.abs(a) % 30 ? 6 : 11;
+    g.beginPath(); g.moveTo(Math.cos(r) * RR, Math.sin(r) * RR); g.lineTo(Math.cos(r) * (RR + L), Math.sin(r) * (RR + L)); g.stroke();
   }
-  g.beginPath(); g.moveTo(0, -101); g.lineTo(-6, -111); g.lineTo(6, -111); g.fill();
-  g.rotate(d.bank); g.fillStyle = '#ffd23f';
-  g.beginPath(); g.moveTo(0, -99); g.lineTo(-7, -88); g.lineTo(7, -88); g.fill();
-  g.fillRect(-7 + clamp(d.slip, -1, 1) * 14, -85, 14, 4);
+  tri(g, 0, -RR - 1, -6, -RR - 11, 6, -RR - 11);
+  g.rotate(d.bank);
+  tri(g, 0, -RR + 1, -8, -RR + 13, 8, -RR + 13);
+  g.fillRect(-8 + clamp(d.slip, -1, 1) * 14, -RR + 16, 16, 4);
   g.restore();
-  // aircraft symbol
+  // aircraft symbol: a yellow V
   g.fillStyle = '#ffd23f'; g.strokeStyle = '#000'; g.lineWidth = 1;
-  for (const sgn of [-1, 1]) {
-    g.beginPath(); g.moveTo(cx + sgn * 72, cy - 3); g.lineTo(cx + sgn * 28, cy - 3); g.lineTo(cx + sgn * 28, cy + 10);
-    g.lineTo(cx + sgn * 22, cy + 10); g.lineTo(cx + sgn * 22, cy + 3); g.lineTo(cx + sgn * 72, cy + 3); g.closePath(); g.fill(); g.stroke();
-  }
-  g.fillRect(cx - 3, cy - 3, 6, 6); g.strokeRect(cx - 3, cy - 3, 6, 6);
+  g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + 60, cy + 26); g.lineTo(cx + 40, cy + 26); g.lineTo(cx, cy + 10);
+  g.lineTo(cx - 40, cy + 26); g.lineTo(cx - 60, cy + 26); g.closePath(); g.fill(); g.stroke();
   if (d.stall) {
-    g.fillStyle = '#e23b3b'; g.fillRect(cx - 38, 40, 76, 22);
-    g.fillStyle = '#fff'; g.font = '800 14px Figtree, system-ui'; g.textAlign = 'center'; g.fillText('STALL', cx, 52);
+    g.fillStyle = RED; g.fillRect(cx - 44, cy + 34, 88, 20);
+    g.fillStyle = '#fff'; g.font = font(13, 800); g.textAlign = 'center'; g.fillText('OVERTREK', cx, cy + 44);
   }
-  // airspeed tape, 3 units per knot, with the speed ranges of this plane
-  const KP = 3, sx = 6;
-  g.save(); g.beginPath(); g.rect(sx, cy - 110, 60, 220); g.clip();
-  g.fillStyle = 'rgba(38,42,50,.88)'; g.fillRect(sx, cy - 110, 60, 220);
-  for (const [a, b, col] of [[0, 50, '#e23b3b'], [50, 140, '#2fbf5b'], [140, 165, '#f2c230'], [165, 400, '#e23b3b']]) {
+  // airspeed tape, 2.4 units per knot, with this plane's speed ranges
+  const top = cy - 92, H = 184, KP = 2.4, sx = 22;
+  g.save(); g.beginPath(); g.rect(sx, top, 60, H); g.clip();
+  g.fillStyle = 'rgba(40,44,52,.62)'; g.fillRect(sx, top, 60, H);
+  for (const [a, b, col] of [[0, 50, RED], [50, 140, GREEN], [140, 165, AMBER], [165, 999, RED]]) {
     g.fillStyle = col; g.fillRect(sx + 54, cy - (b - d.kn) * KP, 6, (b - a) * KP);
   }
-  g.strokeStyle = '#fff'; g.fillStyle = '#fff'; g.lineWidth = 1.2; g.textAlign = 'right'; g.font = '600 12px Figtree, system-ui';
+  g.strokeStyle = '#fff'; g.fillStyle = '#fff'; g.lineWidth = 1.2; g.textAlign = 'right'; g.font = font(12);
   for (let v = Math.floor((d.kn - 40) / 5) * 5; v <= d.kn + 40; v += 5) {
     if (v < 0) continue;
     const y = cy - (v - d.kn) * KP;
@@ -483,91 +570,219 @@ function drawPFD(d) {
   }
   g.restore();
   readout(g, sx + 2, cy, 46, Math.round(d.kn), false);
-  // altitude tape, 0.22 units per foot, and the vertical speed scale beside it
-  const AP = 0.22, ax = w - 86;
-  g.save(); g.beginPath(); g.rect(ax, cy - 110, 60, 220); g.clip();
-  g.fillStyle = 'rgba(38,42,50,.88)'; g.fillRect(ax, cy - 110, 60, 220);
-  g.strokeStyle = '#fff'; g.fillStyle = '#fff'; g.textAlign = 'left';
-  for (let a = Math.floor((d.ft - 600) / 100) * 100; a <= d.ft + 600; a += 100) {
+  g.fillStyle = '#000'; g.fillRect(sx, top + H + 2, 60, 16); g.fillRect(sx, top + H + 20, 60, 16);
+  g.font = font(10, 700);
+  segs(g, sx + 30, top + H + 10, [['TAS ', GREY], [Math.round(d.kn) + 'KT', '#fff']]);
+  segs(g, sx + 30, top + H + 28, [['GS ', GREY], [Math.round(d.gs) + 'KT', '#fff']]);
+  // altitude tape, 0.2 units per foot
+  const ax = w - 110, AP = 0.2;
+  g.save(); g.beginPath(); g.rect(ax, top, 60, H); g.clip();
+  g.fillStyle = 'rgba(40,44,52,.62)'; g.fillRect(ax, top, 60, H);
+  g.strokeStyle = '#fff'; g.fillStyle = '#fff'; g.lineWidth = 1.2; g.textAlign = 'left'; g.font = font(11);
+  for (let a = Math.floor((d.ft - 500) / 100) * 100; a <= d.ft + 500; a += 100) {
     const y = cy - (a - d.ft) * AP;
-    g.beginPath(); g.moveTo(ax, y); g.lineTo(ax + (a % 500 === 0 ? 12 : 7), y); g.stroke();
-    if (a % 200 === 0) g.fillText(a, ax + 15, y);
+    g.beginPath(); g.moveTo(ax, y); g.lineTo(ax + (a % 500 ? 7 : 12), y); g.stroke();
+    g.fillText(a, ax + 16, y);
   }
   g.restore();
-  readout(g, ax + 8, cy, 52, Math.round(d.ft / 10) * 10, true);
-  const vx = w - 22;
-  g.fillStyle = 'rgba(38,42,50,.88)'; g.fillRect(vx, cy - 100, 18, 200);
-  g.strokeStyle = '#fff'; g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = '600 10px Figtree, system-ui';
-  for (const v of [-2000, -1000, -500, 500, 1000, 2000]) {
-    const y = cy - v * 0.045;
-    g.beginPath(); g.moveTo(vx, y); g.lineTo(vx + 5, y); g.stroke();
-    if (Math.abs(v) >= 1000) g.fillText(Math.abs(v) / 1000, vx + 11, y);
+  readout(g, ax + 6, cy, 54, Math.round(d.ft / 10) * 10, true);
+  g.fillStyle = '#000'; g.fillRect(ax, top + H + 2, 60, 16);
+  g.fillStyle = CYAN; g.font = font(10, 700); g.textAlign = 'center'; g.fillText('1013 HPA', ax + 30, top + H + 10);
+  // vertical speed: scale with a pointer that carries the value
+  const vx = w - 46, VK = 0.04;
+  g.fillStyle = 'rgba(40,44,52,.62)'; g.fillRect(vx, cy - 84, 18, 168);
+  g.strokeStyle = '#fff'; g.fillStyle = '#fff'; g.lineWidth = 1.2; g.font = font(10);
+  for (const v of [-2000, -1500, -1000, -500, 500, 1000, 1500, 2000]) {
+    const y = cy - v * VK; g.beginPath(); g.moveTo(vx, y); g.lineTo(vx + (v % 1000 ? 4 : 7), y); g.stroke();
+    if (v % 1000 === 0) g.fillText(Math.abs(v) / 1000, vx + 13, y);
   }
-  g.strokeStyle = '#2fe0ff'; g.lineWidth = 2.5;
-  g.beginPath(); g.moveTo(vx + 18, cy); g.lineTo(vx + 2, cy - clamp(d.vs, -2200, 2200) * 0.045); g.stroke();
-  if (Math.abs(d.vs) >= 100) { g.fillStyle = '#2fe0ff'; g.fillText(Math.round(d.vs / 50) * 50, vx + 2, d.vs > 0 ? cy - 108 : cy + 108); }
-  // heading: compass card turning under a fixed lubber line
-  g.save(); g.beginPath(); g.rect(0, 248, w, 52); g.clip();
-  g.translate(cx, 352); g.fillStyle = 'rgba(38,42,50,.88)'; g.beginPath(); g.arc(0, 0, 100, 0, 2 * Math.PI); g.fill();
-  g.rotate(-d.hdg / DEG); g.strokeStyle = '#fff'; g.fillStyle = '#fff'; g.lineWidth = 1.2; g.font = '700 12px Figtree, system-ui';
+  const vy = cy - clamp(d.vs, -2100, 2100) * VK;
+  g.fillStyle = '#000'; g.beginPath(); g.moveTo(vx + 2, vy); g.lineTo(vx + 10, vy - 8); g.lineTo(w - 2, vy - 8);
+  g.lineTo(w - 2, vy + 8); g.lineTo(vx + 10, vy + 8); g.closePath(); g.fill(); g.stroke();
+  if (Math.abs(d.vs) >= 100) { g.fillStyle = '#fff'; g.font = font(10, 700); g.fillText(Math.round(d.vs / 50) * 50, (vx + 8 + w) / 2, vy); }
+  // HSI: compass rose turning under the lubber line, magenta pointer to the nearest airport
+  const hx = cx, hy = 270, HR = 62;
+  g.save(); g.translate(hx, hy);
+  g.fillStyle = 'rgba(16,20,26,.78)'; g.beginPath(); g.arc(0, 0, HR + 3, 0, 2 * Math.PI); g.fill();
+  g.save(); g.rotate(-d.hdg / DEG);
+  g.strokeStyle = '#fff'; g.fillStyle = '#fff'; g.lineWidth = 1.2; g.font = font(11, 700); g.textAlign = 'center';
   for (let a = 0; a < 360; a += 5) {
     g.save(); g.rotate(a / DEG);
-    g.beginPath(); g.moveTo(0, -100); g.lineTo(0, a % 10 ? -95 : -90); g.stroke();
-    if (a % 30 === 0) g.fillText({0: 'N', 90: 'E', 180: 'S', 270: 'W'}[a] || a / 10, 0, -80);
+    g.beginPath(); g.moveTo(0, -HR); g.lineTo(0, a % 10 ? -HR + 4 : -HR + 8); g.stroke();
+    if (a % 30 === 0) g.fillText({0: 'N', 90: 'E', 180: 'S', 270: 'W'}[a] || a / 10, 0, -HR + 17);
     g.restore();
   }
   g.restore();
-  g.fillStyle = '#fff'; g.beginPath(); g.moveTo(cx, 253); g.lineTo(cx - 6, 245); g.lineTo(cx + 6, 245); g.fill();
-  g.fillStyle = '#000'; g.strokeStyle = '#fff'; g.lineWidth = 1.2; g.fillRect(cx - 24, 226, 48, 18); g.strokeRect(cx - 24, 226, 48, 18);
-  g.fillStyle = '#fff'; g.font = '700 13px Figtree, system-ui'; g.textAlign = 'center';
-  g.fillText(String(Math.round(d.hdg) % 360).padStart(3, '0') + '°', cx, 236);
-  g.font = '600 11px Figtree, system-ui'; g.textAlign = 'left'; g.fillText('TAS ' + Math.round(d.kn) + ' KT', 8, 288);
-  g.textAlign = 'right'; g.fillText('GS ' + Math.round(d.gs) + ' KT', w - 8, 288);
-}
-let rpm = 0;
-function drawEIS(d) {
-  const [g, w] = fit($('eis')), cx = w / 2;
-  g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillStyle = '#9aa3ad'; g.font = '700 11px Figtree, system-ui';
-  g.fillText('ENGINE', cx, 14);
-  // RPM dial: 0–2700 over 270°
-  const a0 = 135 / DEG, span = 270 / DEG, ang = v => a0 + span * v / 2700, R = 52, cy = 84;
-  g.lineWidth = 7;
-  for (const [a, b, col] of [[0, 2100, '#3a3f45'], [2100, 2600, '#2fbf5b'], [2600, 2700, '#e23b3b']]) {
-    g.strokeStyle = col; g.beginPath(); g.arc(cx, cy, R, ang(a), ang(b)); g.stroke();
+  if (d.near && d.near.dist > 0.2) {
+    g.save(); g.rotate((d.near.brg - d.hdg) / DEG); g.strokeStyle = MAGENTA; g.fillStyle = MAGENTA; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(0, HR - 26); g.lineTo(0, -HR + 36); g.stroke();
+    tri(g, 0, -HR + 25, -7, -HR + 37, 7, -HR + 37);
+    g.restore();
   }
-  g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.moveTo(cx, cy);
-  g.lineTo(cx + Math.cos(ang(d.rpm)) * (R - 4), cy + Math.sin(ang(d.rpm)) * (R - 4)); g.stroke();
-  g.fillStyle = '#fff'; g.font = '700 18px Figtree, system-ui'; g.fillText(Math.round(d.rpm / 10) * 10, cx, cy + 32);
-  g.fillStyle = '#9aa3ad'; g.font = '600 10px Figtree, system-ui'; g.fillText('RPM', cx, cy + 48);
-  // bars: throttle and fuel flow
-  const bar = (y, label, v, max, text) => {
-    g.fillStyle = '#9aa3ad'; g.textAlign = 'left'; g.font = '600 10px Figtree, system-ui'; g.fillText(label, 12, y);
-    g.textAlign = 'right'; g.fillStyle = '#fff'; g.font = '700 12px Figtree, system-ui'; g.fillText(text, w - 12, y);
-    g.fillStyle = '#3a3f45'; g.fillRect(12, y + 9, w - 24, 6);
-    g.fillStyle = '#2fbf5b'; g.fillRect(12, y + 9, (w - 24) * clamp(v / max, 0, 1), 6);
-  };
-  bar(166, 'GAS', d.thr, 1, Math.round(d.thr * 100) + '%');
-  bar(200, 'FFLOW GPH', d.ff, 14, d.ff.toFixed(1));
-  // warning lights
-  const lamp = (y, text, on, col) => {
-    g.fillStyle = on ? col : '#1d2126'; g.fillRect(12, y, w - 24, 20);
-    g.fillStyle = on ? '#000' : '#4b525a'; g.textAlign = 'center'; g.font = '800 11px Figtree, system-ui'; g.fillText(text, cx, y + 10);
-  };
-  lamp(226, 'MOTOR UIT', d.off, '#e23b3b');
-  lamp(251, 'REM', d.brake, '#f2c230');
-  lamp(276, 'OVERTREK', d.stall, '#e23b3b');
+  g.fillStyle = '#fff'; g.fillRect(-1.5, -11, 3, 21); g.fillRect(-11, -3, 22, 3.5); g.fillRect(-5, 7, 10, 2.5);
+  g.restore();
+  g.fillStyle = '#fff'; tri(g, hx, hy - HR + 1, hx - 5, hy - HR - 5, hx + 5, hy - HR - 5);
+  g.fillStyle = '#000'; g.strokeStyle = '#fff'; g.lineWidth = 1.2;
+  g.fillRect(hx - 24, hy - HR - 23, 48, 17); g.strokeRect(hx - 24, hy - HR - 23, 48, 17);
+  g.fillStyle = '#fff'; g.font = font(13, 700); g.textAlign = 'center'; g.fillText(pad(Math.round(d.hdg) % 360) + '°', hx, hy - HR - 14);
+  g.fillStyle = MAGENTA; g.font = font(10, 700); g.textAlign = 'right'; g.fillText('GPS', hx - HR - 10, hy - 30);
+  // top bar: nearest airport, its distance and bearing
+  g.fillStyle = '#000'; g.fillRect(0, 0, w, 20); g.fillStyle = '#2a2f35'; g.fillRect(0, 20, w, 1);
+  if (d.near) {
+    g.font = font(11, 700);
+    segs(g, cx, 10, [[d.near.a.id, MAGENTA], ['   DIS ', GREY], [d.near.dist.toFixed(1) + 'NM', '#fff'],
+      ['   BRG ', GREY], [pad(Math.round(d.near.brg) % 360) + '°', '#fff']]);
+  }
 }
 
-const pad = n => String(n).padStart(3, '0');
+function drawStby(c, d) {
+  const [g, w] = fit(c); if (!g) return;
+  const cx = w / 2, cy = 122, R = 104;
+  g.save(); g.beginPath(); g.arc(cx, cy, R, 0, 2 * Math.PI); g.clip();
+  attitude(g, cx, cy, d, 4.2, 300, '#2f74d0', '#6b4320');
+  g.lineWidth = 2;
+  for (const p of [-20, -10, -5, 5, 10, 20]) {
+    const L = p % 10 ? 12 : 26; g.beginPath(); g.moveTo(-L, -p * 4.2); g.lineTo(L, -p * 4.2); g.stroke();
+  }
+  g.restore();
+  g.save(); g.translate(cx, cy); g.rotate(d.bank); g.fillStyle = '#fff'; tri(g, 0, -R + 2, -9, -R + 16, 9, -R + 16); g.restore();
+  g.fillStyle = '#ff9a1f'; g.fillRect(cx - 62, cy - 3, 36, 6); g.fillRect(cx + 26, cy - 3, 36, 6); g.fillRect(cx - 4, cy - 4, 8, 8);
+  g.strokeStyle = '#3a3f45'; g.lineWidth = 6; g.beginPath(); g.arc(cx, cy, R + 3, 0, 2 * Math.PI); g.stroke();
+  g.fillStyle = '#fff'; g.font = font(34, 700);
+  g.textAlign = 'left'; g.fillText(Math.round(d.kn), 14, 262);
+  g.textAlign = 'right'; g.fillText(Math.round(d.ft / 10) * 10, w - 14, 262);
+  g.fillStyle = GREY; g.font = font(18);
+  g.textAlign = 'left'; g.fillText('KT', 14, 289); g.textAlign = 'right'; g.fillText('FT', w - 14, 289);
+}
+
+function drawMFD(c, d, en) {
+  const [g, w] = fit(c); if (!g) return;
+  const EW = 116, mx = (EW + w) / 2, my = 210, NMU = 8, h = d.hdg / DEG, sh = Math.sin(h), ch = Math.cos(h);
+  const toMap = (lat, lon) => { // heading up, NMU units per nautical mile
+    const n = (lat - d.lat) * 60, e = (lon - d.lon) * 60 * d.coslat;
+    return [mx + (e * ch - n * sh) * NMU, my - (e * sh + n * ch) * NMU];
+  };
+  // navigation map (shortcut: plain background, no terrain, roads or towns on it yet)
+  g.save(); g.beginPath(); g.rect(EW, 20, w - EW, 280); g.clip();
+  const bg = g.createLinearGradient(0, 20, 0, 300); bg.addColorStop(0, '#15261b'); bg.addColorStop(1, '#0b140e');
+  g.fillStyle = bg; g.fillRect(EW, 20, w - EW, 280);
+  const R10 = 10 * NMU;
+  g.strokeStyle = 'rgba(255,255,255,.3)'; g.lineWidth = 1;
+  g.setLineDash([3, 4]); g.beginPath(); g.arc(mx, my, R10 / 2, 0, 2 * Math.PI); g.stroke(); g.setLineDash([]);
+  g.beginPath(); g.arc(mx, my, R10, 0, 2 * Math.PI); g.stroke();
+  g.save(); g.translate(mx, my); g.rotate(-h); g.fillStyle = '#cfd5db'; g.font = font(9, 700); g.textAlign = 'center';
+  for (let a = 0; a < 360; a += 10) {
+    g.save(); g.rotate(a / DEG); g.beginPath(); g.moveTo(0, -R10); g.lineTo(0, -R10 + (a % 30 ? 3 : 6)); g.stroke();
+    if (a % 90 === 0) g.fillText('NESW'[a / 90], 0, -R10 + 13);
+    g.restore();
+  }
+  g.restore();
+  g.fillStyle = '#cfd5db'; g.font = font(9); g.textAlign = 'left'; g.fillText('10 NM', mx + R10 * 0.72 + 4, my - R10 * 0.72);
+  if (d.near) {
+    const [x, y] = toMap(d.near.a.lat, d.near.a.lon);
+    g.strokeStyle = MAGENTA; g.lineWidth = 2.5; g.beginPath(); g.moveTo(mx, my); g.lineTo(x, y); g.stroke();
+  }
+  for (const a of AIRPORTS) {
+    const [x, y] = toMap(a.lat, a.lon);
+    if (x < EW - 30 || x > w + 30 || y < -10 || y > 330) continue;
+    const r = a.hdg / DEG - h, rx = Math.sin(r) * 10, ry = -Math.cos(r) * 10; // runway, about 1.2 NM from where you start
+    g.strokeStyle = CYAN; g.lineWidth = 1.5; g.beginPath(); g.arc(x + rx / 2, y + ry / 2, 9, 0, 2 * Math.PI); g.stroke();
+    g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.moveTo(x, y); g.lineTo(x + rx, y + ry); g.stroke();
+    g.fillStyle = '#fff'; g.font = font(10, 700); g.textAlign = 'left'; g.fillText(a.id, x + rx / 2 + 12, y + ry / 2);
+  }
+  g.save(); g.translate(mx, my); g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(0, -10); g.lineTo(2, -3); g.lineTo(11, 2); g.lineTo(11, 4); g.lineTo(2, 2); g.lineTo(1.5, 7); g.lineTo(5, 10);
+  g.lineTo(-5, 10); g.lineTo(-1.5, 7); g.lineTo(-2, 2); g.lineTo(-11, 4); g.lineTo(-11, 2); g.lineTo(-2, -3); g.closePath(); g.fill(); g.stroke();
+  g.restore();
+  g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(EW, 20, w - EW, 15);
+  g.fillStyle = '#fff'; g.font = font(9, 700); g.textAlign = 'center'; g.fillText('KAART – NAVIGATIEKAART', mx, 28);
+  g.restore();
+  // top bar: ground speed, track to the nearest airport, own track, time to get there
+  g.fillStyle = '#000'; g.fillRect(0, 0, w, 20); g.fillStyle = '#2a2f35'; g.fillRect(0, 20, w, 1);
+  const s = d.near && d.gs > 20 ? Math.round(d.near.dist / d.gs * 3600) : 0;
+  const ete = !s ? '__:__' : s >= 3600 ? Math.floor(s / 3600) + ':' + p2(Math.floor(s / 60) % 60) : Math.floor(s / 60) + ':' + p2(s % 60);
+  g.font = font(10, 700);
+  [['GS ', Math.round(d.gs) + 'KT', '#fff'], ['DTK ', d.near ? pad(Math.round(d.near.brg) % 360) + '°' : '___°', MAGENTA],
+   ['TRK ', pad(Math.round(d.trk) % 360) + '°', '#fff'], ['ETE ', ete, '#fff']]
+    .forEach(([l, v, col], i) => segs(g, EW + (w - EW) * (i + 0.5) / 4, 10, [[l, GREY], [v, col]]));
+  // engine strip: both engines on one scale, pointer 1 above and pointer 2 below (they get the same power lever here)
+  g.fillStyle = '#06080b'; g.fillRect(0, 21, EW, 279); g.fillStyle = '#2a2f35'; g.fillRect(EW - 1, 21, 1, 279);
+  const gauge = (y, label, v, max, green, red, txt) => {
+    const x0 = 10, x1 = EW - 10, X = t => x0 + (x1 - x0) * clamp(t / max, 0, 1), by = y + 18;
+    g.font = font(9, 700); g.fillStyle = GREY; g.textAlign = 'center'; g.fillText(label, EW / 2, y);
+    g.font = font(12, 700); g.fillStyle = v > red ? RED : '#fff';
+    g.textAlign = 'left'; g.fillText(txt, 6, y); g.textAlign = 'right'; g.fillText(txt, EW - 6, y);
+    g.fillStyle = '#30353b'; g.fillRect(x0, by - 3, x1 - x0, 6);
+    g.fillStyle = GREEN; g.fillRect(X(green[0]), by - 3, X(green[1]) - X(green[0]), 6);
+    g.fillStyle = RED; g.fillRect(X(red) - 1, by - 6, 3, 12);
+    const px = X(v); g.fillStyle = '#fff';
+    tri(g, px, by - 4, px - 5, by - 12, px + 5, by - 12); tri(g, px, by + 4, px - 5, by + 12, px + 5, by + 12);
+  };
+  gauge(36, 'TRQ %', en.trq, 110, [0, 100], 100, String(Math.round(en.trq)));
+  gauge(88, 'ITT °C', en.itt, 1000, [400, 820], 820, String(Math.round(en.itt)));
+  gauge(140, 'PROP', en.prop, 2000, [1450, 1700], 1700, String(Math.round(en.prop / 10) * 10));
+  gauge(192, 'N1 %', en.n1, 110, [62, 104], 104, en.n1.toFixed(1));
+  const row = (y, label, v) => {
+    g.font = font(9, 700); g.fillStyle = GREY; g.textAlign = 'center'; g.fillText(label, EW / 2, y);
+    g.font = font(12, 700); g.fillStyle = '#fff'; g.textAlign = 'left'; g.fillText(v, 6, y); g.textAlign = 'right'; g.fillText(v, EW - 6, y);
+  };
+  row(240, 'FF PPH', Math.round(en.ff)); row(260, 'OLIE PSI', Math.round(en.oilP)); row(280, 'OLIE °C', Math.round(en.oilT));
+}
+
+// ---------- the rest of the panel: lamps, yokes, levers, clock ----------
+const pc = new Cesium.Cartographic(), MW = document.querySelectorAll('.mw'), MC = document.querySelectorAll('.mc');
+const yokeR = $('yokeL').cloneNode(true); yokeR.id = 'yokeR'; document.querySelector('.du.r').append(yokeR);
+const YOKES = [$('yokeL'), yokeR];
+let ackW = [], ackC = [], curW = [], curC = [], clockText = '';
+// the master lamps blink until pressed, and again when a new warning comes on
+$('panel').addEventListener('click', e => {
+  if (e.target.closest('.mw')) ackW = curW.slice();
+  if (e.target.closest('.mc')) ackC = curC.slice();
+});
+const lever = (id, y) => $(id).setAttribute('transform', `translate(0 ${y.toFixed(1)})`);
+function cockpit(kn, ft, hdg) {
+  Cesium.Cartographic.fromCartesian(P, ell, pc);
+  const lat = pc.latitude * DEG, lon = pc.longitude * DEG, coslat = Math.cos(pc.latitude);
+  let near = null;
+  for (const a of AIRPORTS) {
+    const n = (a.lat - lat) * 60, e = (a.lon - lon) * 60 * coslat, dist = Math.hypot(n, e);
+    if (!near || dist < near.dist) near = {a, dist, brg: (Math.atan2(e, n) * DEG + 360) % 360};
+  }
+  const gs = Math.hypot(S.vel.x, S.vel.z) * 1.944;
+  const d = {pitch: eul.x * DEG, bank: eul.z, kn, ft, vs: S.vel.y * 196.85, hdg, gs, near, lat, lon, coslat,
+    trk: gs > 2 ? (Math.atan2(S.vel.x, -S.vel.z) * DEG + 360) % 360 : hdg,
+    slip: S.vel.dot(right) / Math.max(S.vel.length(), 1) * 4, stall: stalled};
+  drawPFD($('pfd'), d); drawPFD($('pfd2'), d); drawStby($('stby'), d);
+  // turboprop gauges, all following the spool speed n1 (shortcut: shown values, not a real engine model)
+  const run = clamp((n1 - 0.62) / 0.39, 0, 1);
+  drawMFD($('mfd'), d, {
+    trq: clamp((n1 - 0.55) / 0.46, 0, 1) * 100,
+    itt: n1 < 0.62 ? 15 + n1 / 0.62 * 435 : 450 + run * 330,
+    prop: n1 < 0.62 ? n1 / 0.62 * 1100 : Math.min(1700, 1100 + (n1 - 0.62) / 0.2 * 600),
+    n1: n1 * 100,
+    ff: engineOn ? 110 + run * 320 : 0,
+    oilP: n1 < 0.62 ? n1 / 0.62 * 80 : 80 + run * 50,
+    oilT: 20 + Math.min(1, n1 / 0.62) * 50 + run * 12,
+  });
+  const st = {oilL: n1 < 0.5, oilR: n1 < 0.5, stall: stalled, genL: n1 < 0.55, genR: n1 < 0.55, brake: !!keys.KeyB && S.ground};
+  for (const k in st) $('a-' + k).classList.toggle('on', st[k]);
+  curW = ['oilL', 'oilR'].filter(k => st[k]); curC = ['genL', 'genR'].filter(k => st[k]);
+  if (!curW.length) ackW = []; if (!curC.length) ackC = [];
+  const fw = curW.some(k => !ackW.includes(k)), fc = curC.some(k => !ackC.includes(k));
+  MW.forEach(el => el.classList.toggle('on', fw)); MC.forEach(el => el.classList.toggle('on', fc));
+  // pulling the yoke brings it closer (down and bigger), rolling turns it
+  const yt = `translateX(-50%) translateY(${(ctl.p * 9).toFixed(1)}px) scale(${(1 + ctl.p * 0.05).toFixed(3)}) rotate(${(-ctl.r * 28).toFixed(1)}deg)`;
+  YOKES.forEach(y => { y.style.transform = yt; });
+  lever('lvP', 92 - S.thr * 70); lever('lvC', engineOn ? 30 : 92);
+  const t = new Date().toTimeString().slice(0, 5);
+  if (t !== clockText) { clockText = t; document.querySelectorAll('.clk').forEach(el => { el.textContent = t; }); }
+}
+
 function hud(dt) {
   eul.setFromQuaternion(S.q);
   const kn = S.vel.length() * 1.944, ft = (S.pos.y - GEAR - geoid) * 3.281, hdg = ((-eul.y * DEG) % 360 + 360) % 360;
-  rpm += ((engineOn ? 650 + 1950 * S.thr : 0) - rpm) * Math.min(1, dt * (engineOn ? 2 : 0.8));
-  if (camMode === 0) {
-    drawPFD({pitch: eul.x * DEG, bank: eul.z, kn, ft, vs: S.vel.y * 196.85, hdg, gs: Math.hypot(S.vel.x, S.vel.z) * 1.944,
-      slip: S.vel.dot(right) / Math.max(S.vel.length(), 1) * 4, stall: stalled});
-    drawEIS({rpm, thr: S.thr, ff: engineOn ? 1.5 + 11 * S.thr ** 1.3 : 0, brake: !!keys.KeyB && S.ground, stall: stalled, off: !engineOn});
-  }
+  n1 += ((engineOn ? 0.62 + 0.39 * S.thr : 0) - n1) * Math.min(1, dt * (engineOn ? 1.2 : 0.35)); // a turbine spools slowly
+  if (camMode === 0) cockpit(kn, ft, hdg);
   $('spd').textContent = Math.round(kn) + ' kn';
   $('alt').textContent = Math.round(ft) + ' ft';
   $('hdg').textContent = pad(Math.round(hdg) % 360) + '°';
@@ -576,9 +791,9 @@ function hud(dt) {
   $('gasbar').style.width = S.thr * 100 + '%';
   $('warn').style.display = stalled ? 'block' : 'none';
   if (audio) {
-    const t = audio.ctx.currentTime;
-    audio.o.frequency.setTargetAtTime(30 + rpm / 2600 * 90, t, 0.1);
-    audio.g.gain.setTargetAtTime(muted || S.paused || rpm < 60 ? 0 : 0.015 + rpm / 2600 * 0.04, t, 0.1);
+    const t = audio.ctx.currentTime, spool = clamp((n1 - 0.3) / 0.71, 0, 1);
+    audio.o.frequency.setTargetAtTime(30 + spool * 90, t, 0.1);
+    audio.g.gain.setTargetAtTime(muted || S.paused || n1 < 0.08 ? 0 : 0.015 + spool * 0.04, t, 0.1);
   }
 }
 let last = performance.now();
