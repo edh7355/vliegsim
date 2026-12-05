@@ -66,6 +66,7 @@ body.cockpit #hud,body.cockpit #keys,body.cockpit #warn{display:none!important}
   <div><span>Koers</span><b id="hdg">000°</b></div>
   <div><span>Stijgen</span><b id="vs">0 ft/min</b></div>
   <div><span>Gas</span><b id="thr">0%</b></div>
+  <div><span>Toestel</span><b id="plane">–</b></div>
   <div><span>Camera</span><b id="camn">Achter</b></div>
   <div id="gas"><i id="gasbar"></i></div>
 </div>
@@ -74,7 +75,7 @@ body.cockpit #hud,body.cockpit #keys,body.cockpit #warn{display:none!important}
   <kbd>←</kbd>/<kbd>→</kbd> rollen &nbsp; <kbd>A</kbd>/<kbd>D</kbd> roer (sturen op de grond)<br>
   <kbd>B</kbd> rem &nbsp; <kbd>C</kbd> of <kbd>1</kbd>–<kbd>5</kbd> camera &nbsp; <kbd>I</kbd> hoogteroer omkeren<br>
   Vrije camera: slepen om te draaien, scrollen om te zoomen<br>
-  <kbd>E</kbd> motor aan/uit &nbsp; <kbd>M</kbd> geluid aan/uit (start uit)<br>
+  <kbd>E</kbd> motor aan/uit &nbsp; <kbd>M</kbd> geluid aan/uit (start uit) &nbsp; <kbd>V</kbd> ander toestel<br>
   <kbd>P</kbd> pauze &nbsp; <kbd>R</kbd> opnieuw &nbsp; <kbd>L</kbd> luchthaven
 </div>
 <div id="warn">OVERTREK</div>
@@ -99,11 +100,11 @@ const $ = id => document.getElementById(id);
 const V3 = THREE.Vector3, Q = THREE.Quaternion;
 // Runway ends from OurAirports (public domain); you start at the end, facing down the runway.
 const AIRPORTS = [
-  {name: 'Brussel-Zaventem', rwy: '25R', lat: 50.912601, lon: 4.502630, hdg: 245, ft: 110},
-  {name: 'Antwerpen-Deurne', rwy: '29', lat: 51.187801, lon: 4.473050, hdg: 289.8, ft: 39},
-  {name: 'Oostende', rwy: '26', lat: 51.2034, lon: 2.89727, hdg: 256, ft: 13},
-  {name: 'Amsterdam Schiphol', rwy: '18R', lat: 52.362701, lon: 4.711930, hdg: 183, ft: -13},
-  {name: 'Innsbruck (Alpen)', rwy: '26', lat: 47.261632, lon: 11.357028, hdg: 261, ft: 1900},
+  {id: 'EBBR', name: 'Brussel-Zaventem', rwy: '25R', lat: 50.912601, lon: 4.502630, hdg: 245, ft: 110},
+  {id: 'EBAW', name: 'Antwerpen-Deurne', rwy: '29', lat: 51.187801, lon: 4.473050, hdg: 289.8, ft: 39},
+  {id: 'EBOS', name: 'Oostende', rwy: '26', lat: 51.2034, lon: 2.89727, hdg: 256, ft: 13},
+  {id: 'EHAM', name: 'Amsterdam Schiphol', rwy: '18R', lat: 52.362701, lon: 4.711930, hdg: 183, ft: -13},
+  {id: 'LOWI', name: 'Innsbruck (Alpen)', rwy: '26', lat: 47.261632, lon: 11.357028, hdg: 261, ft: 1900},
 ];
 
 // ---------- the world ----------
@@ -123,8 +124,23 @@ const noon = new Date(); noon.setUTCHours(11, 0, 0, 0);
 viewer.clock.currentTime = Cesium.JulianDate.fromDate(noon);
 viewer.clock.shouldAnimate = true;
 Cesium.createOsmBuildingsAsync().then(b => scene.primitives.add(b)).catch(() => {});
-const model = scene.primitives.add(await Cesium.Model.fromGltfAsync({url: 'Cesium_Air.glb', scale: 0.6}));
-model.readyEvent.addEventListener(() => setEngine(engineOn));
+// Aircraft to choose from (V). eye: pilot's eye [forward, up] in metres from the physics point; len sizes the outside cameras.
+// The Airbus models are made in Blender by models/make_airbus.py. They all still fly with the small plane's flight model.
+const PLANES = [
+  {name: 'Propvliegtuig', url: 'Cesium_Air.glb', scale: 0.6, eye: [2, 1.4], len: 13},
+  {name: 'A220-300', url: 'models/A220.glb', scale: 1, eye: [15.8, 2.4], len: 38.7},
+  {name: 'A320neo', url: 'models/A320.glb', scale: 1, eye: [13.8, 2.8], len: 37.6},
+  {name: 'A350-900', url: 'models/A350.glb', scale: 1, eye: [29.8, 4.0], len: 66.8},
+  {name: 'A380-800', url: 'models/A380.glb', scale: 1, eye: [33.0, 6.5], len: 72.7},
+];
+let pi = Math.min(+localStorage.plane || 0, PLANES.length - 1), plane = PLANES[pi], model = null;
+async function loadPlane(i) {
+  const p = PLANES[i], m = await Cesium.Model.fromGltfAsync({url: p.url, scale: p.scale});
+  if (model) scene.primitives.remove(model);
+  model = scene.primitives.add(m); pi = i; plane = p; localStorage.plane = i;
+  m.readyEvent.addEventListener(() => setEngine(engineOn));
+  $('plane').textContent = p.name; od = Math.max(45, 2.2 * p.len); camReady = false; towerSet = false;
+}
 
 // ---------- local frame: three.js axes x = east, y = up, z = south, re-centred under the plane every frame ----------
 const G = new V3(), E = new V3(), N = new V3(), U = new V3(), B = new THREE.Matrix4(), Bold = new THREE.Matrix4(), R4 = new THREE.Matrix4();
@@ -194,6 +210,7 @@ addEventListener('keydown', e => {
   if (/^Digit[1-5]$/.test(e.code)) setCam(+e.code[5] - 1);
   if (e.code === 'KeyI') invert = !invert;
   if (e.code === 'KeyE' && !e.repeat) setEngine(!engineOn);
+  if (e.code === 'KeyV' && !e.repeat) loadPlane((pi + 1) % PLANES.length);
   if (e.code === 'KeyM') { muted = !muted; audio && audio.g.gain.setTargetAtTime(0, audio.ctx.currentTime, 0.05); }
   if (e.code === 'KeyP' && !S.crashed && !loading && $('overlay').style.display === 'none') S.paused = !S.paused;
   if (e.code === 'KeyR' && airport && !loading) start(airport);
@@ -343,6 +360,7 @@ function placeModel() {
 }
 const camE = new V3(), goal = new V3(), dir = new V3(), cup = new V3(), crt = new V3(), towerE = new V3(), planeE = new V3(), hf = new V3(), hr = new V3();
 let camReady = false, towerSet = false;
+await loadPlane(pi);
 function keepAboveGround(v, margin) {
   Cesium.Cartographic.fromCartesian(toC3(v), ell, carto);
   const gh = globe.getHeight(carto);
@@ -356,15 +374,15 @@ function updateCamera(dt) {
   hf.set(fwd.x, 0, fwd.z).normalize(); hr.set(-hf.z, 0, hf.x); // level forward and right
   cup.copy(U);
   if (camMode === 0) {          // cockpit: pilot's eye, moves with the plane
-    toECEF(tmp.copy(S.pos).addScaledVector(up, 1.4).addScaledVector(fwd, 2), camE);
+    toECEF(tmp.copy(S.pos).addScaledVector(up, plane.eye[1]).addScaledVector(fwd, plane.eye[0]), camE);
     const a = 0.16; // look about 9° below the nose, so the horizon clears the panel in a climb
     dir.copy(fwd).multiplyScalar(Math.cos(a)).addScaledVector(up, -Math.sin(a)).applyMatrix4(B);
     cup.copy(up).multiplyScalar(Math.cos(a)).addScaledVector(fwd, Math.sin(a)).applyMatrix4(B);
   } else if (camMode === 1) {   // chase: smooth, behind and above
-    toECEF(tmp.copy(S.pos).addScaledVector(fwd, -28).add(w1.set(0, 7, 0)), goal);
+    toECEF(tmp.copy(S.pos).addScaledVector(fwd, -15 - plane.len).add(w1.set(0, 3 + 0.3 * plane.len, 0)), goal);
     if (camReady) camE.lerp(goal, Math.min(1, dt * 4)); else camE.copy(goal);
     camReady = true; keepAboveGround(camE, 2);
-    toECEF(tmp.copy(S.pos).addScaledVector(fwd, 15), w1);
+    toECEF(tmp.copy(S.pos).addScaledVector(fwd, 8.5 + 0.5 * plane.len), w1);
     dir.copy(w1).sub(camE).normalize();
   } else if (camMode === 2) {   // free: orbit around the plane
     tmp.copy(hf).negate().applyAxisAngle(w1.set(0, 1, 0), oy).multiplyScalar(Math.cos(op)).add(w1.set(0, Math.sin(op), 0));
@@ -378,9 +396,10 @@ function updateCamera(dt) {
     }
     camE.copy(towerE); keepAboveGround(camE, 2);
     dir.copy(planeE).sub(camE).normalize();
-    cam.frustum.fov = clamp(2 * Math.atan(30 / camE.distanceTo(planeE)), 0.04, Math.PI / 3);
+    cam.frustum.fov = clamp(2 * Math.atan(2.3 * plane.len / camE.distanceTo(planeE)), 0.04, Math.PI / 3);
   } else {                      // side: flying in formation off the left wing, fixed to the plane
-    toECEF(tmp.copy(S.pos).addScaledVector(right, -26).addScaledVector(up, 4).addScaledVector(fwd, 6), camE);
+    const k = plane.len / 13;
+    toECEF(tmp.copy(S.pos).addScaledVector(right, -13 - plane.len).addScaledVector(up, 4 * k).addScaledVector(fwd, 6 * k), camE);
     toECEF(tmp.copy(S.pos).addScaledVector(fwd, -1), w1);
     dir.copy(w1).sub(camE).normalize(); cup.copy(up).applyMatrix4(B);
   }
