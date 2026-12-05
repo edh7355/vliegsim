@@ -37,100 +37,17 @@ button{font:700 16px Figtree,system-ui;color:#08223a;background:#fff;border:0;bo
 #choices button:hover{background:rgba(255,255,255,.24)}
 button:focus-visible{outline:3px solid #3ddc84;outline-offset:3px}
 #credits{position:fixed;top:6px;right:10px;max-width:60vw;font-size:11px;opacity:.8;text-align:right}
-/* cockpit: window frame over the view, and a panel drawn after the King Air 350 G1000 (own drawing, no brand names) */
-#frame,#panel{display:none}
-body.cockpit #frame{display:block;position:fixed;inset:0;pointer-events:none}
-body.cockpit #frame svg{width:100%;height:100%}
-body.cockpit #panel{display:flex;flex-direction:column;position:fixed;left:0;right:0;bottom:0;height:clamp(260px,47vh,520px);background:linear-gradient(#2a2e33,#181a1d 75%)}
+/* cockpit: a 3D cockpit (cockpits.js) drawn on a see-through canvas over the world */
+#cockpit3d{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;display:none}
+body.cockpit #cockpit3d{display:block}
 body.cockpit #hud,body.cockpit #keys,body.cockpit #warn{display:none!important}
-.shield{flex:none;height:42px;margin:-16px -4% 0;padding:14px 4% 0;display:flex;align-items:center;justify-content:center;gap:clamp(16px,6vw,120px);background:linear-gradient(#24282d,#0e1012);border-radius:50% 50% 0 0/16px 16px 0 0;box-shadow:0 5px 12px rgba(0,0,0,.55)}
-.lamp{font:800 9px/1 Figtree,system-ui;letter-spacing:.05em;color:#474d55;background:#1a1d21;border:1px solid #08090a;border-radius:3px;padding:5px 7px;white-space:nowrap;text-align:center}
-.lamp.w.on{color:#fff;background:#c8231d;box-shadow:0 0 10px rgba(255,59,48,.7)}
-.lamp.c.on{color:#241900;background:#f0b000;box-shadow:0 0 10px rgba(255,196,0,.6)}
-.master{display:flex;gap:6px}
-.master .lamp{min-height:0;padding:7px 10px;font-size:10px;border-radius:5px}
-.master .lamp.on{animation:blink 1s steps(1) infinite}
-@keyframes blink{50%{filter:brightness(.4)}}
-.apk{display:flex;gap:4px;align-items:center;padding:4px 8px;background:#0b0c0e;border-radius:6px}
-.apk span{font:700 9px/1 Figtree,system-ui;color:#c4cad1;background:linear-gradient(#3b4148,#25292e);border-radius:3px;padding:5px 6px;box-shadow:0 1px 0 #000}
-.apk i{width:8px}
-.dus{flex:1;min-height:0;display:flex;justify-content:center;align-items:flex-start;gap:12px;padding:12px 14px clamp(70px,11vh,130px)}
-.du,.stby{flex:none;position:relative;background:linear-gradient(#2c3137,#1b1e22);border-radius:12px;box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 6px 14px rgba(0,0,0,.55)}
-.du{height:min(100%,calc(18vw + 30px));padding:8px 22px 22px}
-.du.side{height:min(86%,calc(14.5vw + 30px))}
-.du canvas{display:block;height:100%;aspect-ratio:4/3;border-radius:3px;background:#000;box-shadow:0 0 0 2px #08090a}
-/* bezel knobs left and right, and the row of softkeys under the screen */
-.du::before{content:'';position:absolute;inset:0;pointer-events:none;background:
-  radial-gradient(circle,#5b626b 0 3.5px,#202328 4.5px 6.5px,transparent 7.5px) left 3px top 10px/16px 16px no-repeat,
-  radial-gradient(circle,#5b626b 0 3.5px,#202328 4.5px 6.5px,transparent 7.5px) left 3px top 38%/16px 16px no-repeat,
-  radial-gradient(circle,#5b626b 0 3.5px,#202328 4.5px 6.5px,transparent 7.5px) left 3px bottom 26px/16px 16px no-repeat,
-  radial-gradient(circle,#5b626b 0 3.5px,#202328 4.5px 6.5px,transparent 7.5px) right 3px top 10px/16px 16px no-repeat,
-  radial-gradient(circle,#5b626b 0 3.5px,#202328 4.5px 6.5px,transparent 7.5px) right 3px top 38%/16px 16px no-repeat,
-  radial-gradient(circle,#5b626b 0 3.5px,#202328 4.5px 6.5px,transparent 7.5px) right 3px bottom 26px/16px 16px no-repeat}
-.du::after{content:'';position:absolute;left:24px;right:24px;bottom:6px;height:10px;border-radius:2px;background:linear-gradient(90deg,#464c54 0 78%,transparent 0) 0 0/calc(100% / 12) 100%}
-.stby{height:min(50%,8vw);aspect-ratio:1;padding:6px}
-.stby canvas{display:block;width:100%;height:100%;border-radius:8px;background:#000}
-#annun{flex:none;display:grid;gap:4px;padding:6px;background:#0f1114;border-radius:8px;box-shadow:inset 0 0 0 1px #2a2e33}
-.yoke,.ped{position:absolute;left:50%;top:calc(100% + 6px);overflow:visible;pointer-events:none;transform:translateX(-50%)}
-.yoke{width:clamp(150px,15vw,250px);transform-origin:50% 40%}
-.ped{width:clamp(120px,11vw,190px)}
-@media(prefers-reduced-motion:reduce){.master .lamp.on{animation:none}}
-@media(max-width:1000px){.du.r,#annun{display:none}}
-@media(max-width:700px){#keys{display:none}#hud{gap:6px 14px}#hud div b{font-size:19px}.du.mfd,.stby,.apk{display:none}.du.side{height:86%}}
+@media(max-width:700px){#keys{display:none}#hud{gap:6px 14px}#hud div b{font-size:19px}}
 </style>
 </head>
 <body>
 <div id="globe"></div>
 <div id="credits"></div>
-<div id="frame"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-  <g fill="#15181b" stroke="#2c3137" stroke-width=".3">
-    <path d="M0 0H100V4.5H0Z"/>
-    <path d="M0 0H11L3.5 72H0Z"/><path d="M100 0H89L96.5 72H100Z"/>
-    <path d="M49.3 4.5H50.7L50.5 72H49.5Z"/>
-  </g>
-</svg></div>
-<div id="panel">
-  <div class="shield">
-    <div class="master"><button class="lamp w mw" aria-label="Alarm bevestigen">ALARM</button><button class="lamp c mc" aria-label="Opgelet bevestigen">OPGELET</button></div>
-    <div class="apk" aria-hidden="true"><span>HDG</span><span>NAV</span><span>APR</span><span>VS</span><span>FLC</span><span>ALT</span><i></i><span>YD</span><span>AP</span></div>
-    <div class="master"><button class="lamp w mw" aria-label="Alarm bevestigen">ALARM</button><button class="lamp c mc" aria-label="Opgelet bevestigen">OPGELET</button></div>
-  </div>
-  <div class="dus">
-    <div class="du side"><canvas id="pfd" aria-label="Vlieginstrumenten"></canvas>
-      <svg class="yoke" id="yokeL" viewBox="0 0 240 150" aria-hidden="true">
-        <rect x="110" y="66" width="20" height="220" rx="5" fill="#121417"/>
-        <g fill="none" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M120 64H64Q38 64 34 40L31 12M120 64H176Q202 64 206 40L209 12" stroke="#08090b" stroke-width="19"/>
-          <path d="M120 64H64Q38 64 34 40L31 12M120 64H176Q202 64 206 40L209 12" stroke="#2c3137" stroke-width="14"/>
-          <path d="M120 64H64Q38 64 34 40L31 12M120 64H176Q202 64 206 40L209 12" stroke="rgba(255,255,255,.14)" stroke-width="2.5" transform="translate(0 -4)"/>
-          <path d="M31 12L34 40M209 12L206 40" stroke="#141619" stroke-width="17"/>
-        </g>
-        <circle cx="31" cy="15" r="3.5" fill="#b3261e"/><circle cx="209" cy="15" r="3.5" fill="#b3261e"/>
-        <rect x="86" y="44" width="68" height="36" rx="10" fill="#1d2126" stroke="#08090b" stroke-width="2"/>
-        <rect x="97" y="52" width="46" height="19" rx="3" fill="#040404"/>
-        <text class="clk" x="120" y="62" text-anchor="middle" dominant-baseline="middle" fill="#ffb02e" font-size="12" font-weight="700" font-family="Figtree,system-ui">--:--</text>
-      </svg>
-    </div>
-    <div class="stby"><canvas id="stby" aria-label="Reserve-instrument"></canvas></div>
-    <div class="du mfd"><canvas id="mfd" aria-label="Motoren en kaart"></canvas>
-      <svg class="ped" viewBox="0 0 180 130" aria-hidden="true">
-        <path d="M16 0H164L178 130H2Z" fill="#202429" stroke="#08090b" stroke-width="2"/>
-        <g fill="#8a929b" font-size="8" font-weight="700" font-family="Figtree,system-ui" text-anchor="middle"><text x="46" y="11">GAS</text><text x="93" y="11">PROP</text><text x="140" y="11">MOTOR</text></g>
-        <g fill="#060708"><rect x="33.5" y="18" width="5" height="80" rx="2.5"/><rect x="53.5" y="18" width="5" height="80" rx="2.5"/><rect x="81.5" y="18" width="5" height="80" rx="2.5"/><rect x="99.5" y="18" width="5" height="80" rx="2.5"/><rect x="127.5" y="18" width="5" height="80" rx="2.5"/><rect x="147.5" y="18" width="5" height="80" rx="2.5"/></g>
-        <g stroke="#08090b">
-          <g id="lvP" transform="translate(0 92)"><rect x="27" y="-6" width="18" height="12" rx="3" fill="#4a5159"/><rect x="47" y="-6" width="18" height="12" rx="3" fill="#4a5159"/></g>
-          <g transform="translate(0 22)"><rect x="77" y="-6" width="14" height="12" rx="3" fill="#2d66c9"/><rect x="95" y="-6" width="14" height="12" rx="3" fill="#2d66c9"/></g>
-          <g id="lvC" transform="translate(0 30)"><rect x="123" y="-6" width="14" height="12" rx="3" fill="#b8342a"/><rect x="143" y="-6" width="14" height="12" rx="3" fill="#b8342a"/></g>
-        </g>
-      </svg>
-    </div>
-    <div id="annun" aria-label="Waarschuwingslampen">
-      <span class="lamp w" id="a-oilL">L OLIEDRUK</span><span class="lamp w" id="a-oilR">R OLIEDRUK</span><span class="lamp w" id="a-stall">OVERTREK</span>
-      <span class="lamp c" id="a-genL">L GENERATOR</span><span class="lamp c" id="a-genR">R GENERATOR</span><span class="lamp c" id="a-brake">REMMEN</span>
-    </div>
-    <div class="du side r"><canvas id="pfd2" aria-label="Vlieginstrumenten copiloot"></canvas></div>
-  </div>
-</div>
+<canvas id="cockpit3d" aria-hidden="true"></canvas>
 <div id="hud" class="glass">
   <div><span>Snelheid</span><b id="spd">0 kn</b></div>
   <div><span>Hoogte</span><b id="alt">0 ft</b></div>
@@ -146,6 +63,7 @@ body.cockpit #hud,body.cockpit #keys,body.cockpit #warn{display:none!important}
   <kbd>←</kbd>/<kbd>→</kbd> rollen &nbsp; <kbd>A</kbd>/<kbd>D</kbd> roer (sturen op de grond)<br>
   <kbd>B</kbd> rem &nbsp; <kbd>C</kbd> of <kbd>1</kbd>–<kbd>5</kbd> camera &nbsp; <kbd>I</kbd> hoogteroer omkeren<br>
   Vrije camera: slepen om te draaien, scrollen om te zoomen<br>
+  Cockpit: slepen om rond te kijken, scrollen om in te zoomen, <kbd>1</kbd> kijkt weer recht vooruit<br>
   <kbd>E</kbd> motor aan/uit &nbsp; <kbd>M</kbd> geluid aan/uit (start uit) &nbsp; <kbd>V</kbd> ander toestel<br>
   <kbd>P</kbd> pauze &nbsp; <kbd>R</kbd> opnieuw &nbsp; <kbd>L</kbd> luchthaven
 </div>
@@ -161,6 +79,9 @@ body.cockpit #hud,body.cockpit #keys,body.cockpit #warn{display:none!important}
 <script>window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.148.1/Build/Cesium/';</script>
 <script src="https://cdn.jsdelivr.net/npm/cesium@1.148.1/Build/Cesium/Cesium.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/geometries/RoundedBoxGeometry.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/environments/RoomEnvironment.js"></script>
+<script src="cockpits.js"></script>
 <script>
 (async () => {
 // Your own free token from ion.cesium.com (Access Tokens). Empty = Cesium's demo token, for testing only.
@@ -247,9 +168,10 @@ function setEngine(on) {
 }
 const CAMS = ['Cockpit', 'Achter', 'Vrij', 'Toren', 'Zijkant'];
 function setCam(m) {
+  if (m === 0 && camMode === 0) { headYaw = 0; headPitch = -0.2; cockpitFov = 1.31; }
   camMode = m; $('camn').textContent = CAMS[m];
   document.body.classList.toggle('cockpit', m === 0);
-  camReady = false; towerSet = false; viewer.camera.frustum.fov = Math.PI / 3;
+  camReady = false; towerSet = false; viewer.camera.frustum.fov = m === 0 ? cockpitFov : Math.PI / 3;
 }
 
 async function start(ap) {
@@ -291,19 +213,25 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => { keys[e.code] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 
-// free camera: drag to orbit, scroll to zoom
-let oy = 0, op = 0.25, od = 45, drag = null;
+// free camera: drag to orbit, scroll to zoom; cockpit: drag to look around, scroll to zoom in
+let oy = 0, op = 0.25, od = 45, drag = null, down = null;
+let headYaw = 0, headPitch = -0.2, cockpitFov = 1.31; // cockpit head turn and horizontal field of view, radians
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-viewer.canvas.addEventListener('pointerdown', e => { drag = {x: e.clientX, y: e.clientY}; });
+viewer.canvas.addEventListener('pointerdown', e => { drag = down = {x: e.clientX, y: e.clientY}; });
 addEventListener('pointermove', e => {
-  if (!drag || camMode !== 2) return;
-  oy -= (e.clientX - drag.x) * 0.006; op = clamp(op + (e.clientY - drag.y) * 0.004, -0.15, 1.45);
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (camMode === 2) { oy -= dx * 0.006; op = clamp(op + dy * 0.004, -0.15, 1.45); }
+  if (camMode === 0) { const k = 0.004 * cockpitFov / 1.31; headYaw = clamp(headYaw - dx * k, -2.6, 2.6); headPitch = clamp(headPitch - dy * k, -1.3, 0.8); }
   drag = {x: e.clientX, y: e.clientY};
 });
-addEventListener('pointerup', () => { drag = null; });
+addEventListener('pointerup', e => {
+  if (camMode === 0 && down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5) pressCockpit(e.clientX, e.clientY);
+  drag = down = null;
+});
 viewer.canvas.addEventListener('wheel', e => {
-  if (camMode !== 2) return;
-  e.preventDefault(); od = clamp(od * Math.exp(e.deltaY * 0.001), 12, 600);
+  if (camMode === 2) { e.preventDefault(); od = clamp(od * Math.exp(e.deltaY * 0.001), 12, 600); }
+  if (camMode === 0) { e.preventDefault(); cockpitFov = clamp(cockpitFov * Math.exp(e.deltaY * 0.001), 0.45, 1.65); viewer.camera.frustum.fov = cockpitFov; }
 }, {passive: false});
 
 // ---------- engine sound ----------
@@ -432,6 +360,7 @@ function placeModel() {
 }
 const camE = new V3(), goal = new V3(), dir = new V3(), cup = new V3(), crt = new V3(), towerE = new V3(), planeE = new V3(), hf = new V3(), hr = new V3();
 let camReady = false, towerSet = false;
+const headQ = new Q(), headE = new THREE.Euler();
 await loadPlane(pi);
 function keepAboveGround(v, margin) {
   Cesium.Cartographic.fromCartesian(toC3(v), ell, carto);
@@ -446,10 +375,11 @@ function updateCamera(dt) {
   hf.set(fwd.x, 0, fwd.z).normalize(); hr.set(-hf.z, 0, hf.x); // level forward and right
   cup.copy(U);
   if (camMode === 0) {          // cockpit: pilot's eye, moves with the plane
-    toECEF(tmp.copy(S.pos).addScaledVector(up, plane.eye[1]).addScaledVector(fwd, plane.eye[0]), camE);
-    const a = 0.16; // look about 9° below the nose, so the horizon clears the panel in a climb
-    dir.copy(fwd).multiplyScalar(Math.cos(a)).addScaledVector(up, -Math.sin(a)).applyMatrix4(B);
-    cup.copy(up).multiplyScalar(Math.cos(a)).addScaledVector(fwd, Math.sin(a)).applyMatrix4(B);
+    const seat = CP.use(plane.cockpit || 'kingair').seat; // the left seat, metres from the centreline
+    toECEF(tmp.copy(S.pos).addScaledVector(up, plane.eye[1]).addScaledVector(fwd, plane.eye[0]).addScaledVector(right, seat), camE);
+    headQ.setFromEuler(headE.set(headPitch, headYaw, 0, 'YXZ')).premultiply(S.q);
+    dir.set(0, 0, -1).applyQuaternion(headQ).applyMatrix4(B);
+    cup.set(0, 1, 0).applyQuaternion(headQ).applyMatrix4(B);
   } else if (camMode === 1) {   // chase: smooth, behind and above
     toECEF(tmp.copy(S.pos).addScaledVector(fwd, -15 - plane.len).add(w1.set(0, 3 + 0.3 * plane.len, 0)), goal);
     if (camReady) camE.lerp(goal, Math.min(1, dt * 4)); else camE.copy(goal);
@@ -487,15 +417,11 @@ const DEG = 180 / Math.PI;
 const font = (px, wt = 600) => `${wt} ${px}px Figtree, system-ui`;
 const pad = n => String(n).padStart(3, '0'), p2 = n => String(n).padStart(2, '0');
 const MAGENTA = '#ff4af0', CYAN = '#34d8ff', GREY = '#9aa3ad', GREEN = '#2fbf5b', RED = '#e23b3b', AMBER = '#f2c230';
-function fit(c) {
-  const r = c.getBoundingClientRect();
-  if (!r.width) return [null, 0]; // hidden on a narrow window
-  const d = Math.min(devicePixelRatio, 2), w = Math.round(r.width * d), h = Math.round(r.height * d);
-  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
-  const g = c.getContext('2d'), s = h / 300; g.setTransform(s, 0, 0, s, 0, 0);
-  g.fillStyle = '#000'; g.fillRect(0, 0, w / s, 300);
+function fit(c) { // the screens are off-page canvases of a fixed size, drawn in units 300 high
+  const g = c.getContext('2d'), s = c.height / 300; g.setTransform(s, 0, 0, s, 0, 0);
+  g.fillStyle = '#000'; g.fillRect(0, 0, c.width / s, 300);
   g.lineCap = 'round'; g.lineJoin = 'round'; g.textBaseline = 'middle';
-  return [g, w / s];
+  return [g, c.width / s];
 }
 function readout(g, x, y, w, text, pointLeft) {
   g.fillStyle = '#000'; g.strokeStyle = '#fff'; g.lineWidth = 1.2;
@@ -730,17 +656,25 @@ function drawMFD(c, d, en) {
   row(240, 'FF PPH', Math.round(en.ff)); row(260, 'OLIE PSI', Math.round(en.oilP)); row(280, 'OLIE °C', Math.round(en.oilT));
 }
 
-// ---------- the rest of the panel: lamps, yokes, levers, clock ----------
-const pc = new Cesium.Cartographic(), MW = document.querySelectorAll('.mw'), MC = document.querySelectorAll('.mc');
-const yokeR = $('yokeL').cloneNode(true); yokeR.id = 'yokeR'; document.querySelector('.du.r').append(yokeR);
-const YOKES = [$('yokeL'), yokeR];
-let ackW = [], ackC = [], curW = [], curC = [], clockText = '';
+// ---------- the 3D cockpit (cockpits.js), with these pictures on its screens ----------
+const scr = (w, h) => Object.assign(document.createElement('canvas'), {width: w, height: h});
+const SCR = {pfd: scr(1024, 768), mfd: scr(1024, 768), stby: scr(384, 384)};
+const CP = Cockpit.create($('cockpit3d'), SCR);
+const pc = new Cesium.Cartographic(), sunE = new Cesium.Cartesian3(), sunM = new Cesium.Matrix3(), sunB = new V3(), skyB = new V3(), qInv = new Q();
+let ackW = [], ackC = [], curW = [], curC = [], cockpitFrame = 0;
 // the master lamps blink until pressed, and again when a new warning comes on
-$('panel').addEventListener('click', e => {
-  if (e.target.closest('.mw')) ackW = curW.slice();
-  if (e.target.closest('.mc')) ackC = curC.slice();
-});
-const lever = (id, y) => $(id).setAttribute('transform', `translate(0 ${y.toFixed(1)})`);
+function pressCockpit(x, y) {
+  const hit = CP.pick(x, y);
+  if (hit === 'mw') ackW = curW.slice();
+  if (hit === 'mc') ackC = curC.slice();
+}
+function sunLocal(out) { // direction to the sun in the local frame (x east, y up, z south)
+  const t = viewer.clock.currentTime;
+  Cesium.Simon1994PlanetaryPositions.computeSunPositionInEarthInertialFrame(t, sunE);
+  Cesium.Matrix3.multiplyByVector(Cesium.Transforms.computeTemeToPseudoFixedMatrix(t, sunM), sunE, sunE);
+  Cesium.Cartesian3.normalize(sunE, sunE);
+  return out.set(sunE.x * E.x + sunE.y * E.y + sunE.z * E.z, sunE.x * U.x + sunE.y * U.y + sunE.z * U.z, -(sunE.x * N.x + sunE.y * N.y + sunE.z * N.z));
+}
 function cockpit(kn, ft, hdg) {
   Cesium.Cartographic.fromCartesian(P, ell, pc);
   const lat = pc.latitude * DEG, lon = pc.longitude * DEG, coslat = Math.cos(pc.latitude);
@@ -753,30 +687,36 @@ function cockpit(kn, ft, hdg) {
   const d = {pitch: eul.x * DEG, bank: eul.z, kn, ft, vs: S.vel.y * 196.85, hdg, gs, near, lat, lon, coslat,
     trk: gs > 2 ? (Math.atan2(S.vel.x, -S.vel.z) * DEG + 360) % 360 : hdg,
     slip: S.vel.dot(right) / Math.max(S.vel.length(), 1) * 4, stall: stalled};
-  drawPFD($('pfd'), d); drawPFD($('pfd2'), d); drawStby($('stby'), d);
-  // turboprop gauges, all following the spool speed n1 (shortcut: shown values, not a real engine model)
-  const run = clamp((n1 - 0.62) / 0.39, 0, 1);
-  drawMFD($('mfd'), d, {
-    trq: clamp((n1 - 0.55) / 0.46, 0, 1) * 100,
-    itt: n1 < 0.62 ? 15 + n1 / 0.62 * 435 : 450 + run * 330,
-    prop: n1 < 0.62 ? n1 / 0.62 * 1100 : Math.min(1700, 1100 + (n1 - 0.62) / 0.2 * 600),
-    n1: n1 * 100,
-    ff: engineOn ? 110 + run * 320 : 0,
-    oilP: n1 < 0.62 ? n1 / 0.62 * 80 : 80 + run * 50,
-    oilT: 20 + Math.min(1, n1 / 0.62) * 50 + run * 12,
-  });
-  const st = {oilL: n1 < 0.5, oilR: n1 < 0.5, stall: stalled, genL: n1 < 0.55, genR: n1 < 0.55, brake: !!keys.KeyB && S.ground};
-  for (const k in st) $('a-' + k).classList.toggle('on', st[k]);
-  curW = ['oilL', 'oilR'].filter(k => st[k]); curC = ['genL', 'genR'].filter(k => st[k]);
+  // the PFD every frame, the slower screens less often (each redraw is uploaded to the graphics card)
+  const dirty = ['pfd'];
+  drawPFD(SCR.pfd, d);
+  if (cockpitFrame % 2 === 0) { drawStby(SCR.stby, d); dirty.push('stby'); }
+  if (cockpitFrame % 3 === 0) {
+    // turboprop gauges, all following the spool speed n1 (shortcut: shown values, not a real engine model)
+    const run = clamp((n1 - 0.62) / 0.39, 0, 1);
+    drawMFD(SCR.mfd, d, {
+      trq: clamp((n1 - 0.55) / 0.46, 0, 1) * 100,
+      itt: n1 < 0.62 ? 15 + n1 / 0.62 * 435 : 450 + run * 330,
+      prop: n1 < 0.62 ? n1 / 0.62 * 1100 : Math.min(1700, 1100 + (n1 - 0.62) / 0.2 * 600),
+      n1: n1 * 100,
+      ff: engineOn ? 110 + run * 320 : 0,
+      oilP: n1 < 0.62 ? n1 / 0.62 * 80 : 80 + run * 50,
+      oilT: 20 + Math.min(1, n1 / 0.62) * 50 + run * 12,
+    });
+    dirty.push('mfd');
+  }
+  cockpitFrame++;
+  const lamps = {oilL: n1 < 0.5, oilR: n1 < 0.5, stall: stalled, genL: n1 < 0.55, genR: n1 < 0.55, brake: !!keys.KeyB && S.ground};
+  curW = ['oilL', 'oilR'].filter(k => lamps[k]); curC = ['genL', 'genR'].filter(k => lamps[k]);
   if (!curW.length) ackW = []; if (!curC.length) ackC = [];
-  const fw = curW.some(k => !ackW.includes(k)), fc = curC.some(k => !ackC.includes(k));
-  MW.forEach(el => el.classList.toggle('on', fw)); MC.forEach(el => el.classList.toggle('on', fc));
-  // pulling the yoke brings it closer (down and bigger), rolling turns it
-  const yt = `translateX(-50%) translateY(${(ctl.p * 9).toFixed(1)}px) scale(${(1 + ctl.p * 0.05).toFixed(3)}) rotate(${(-ctl.r * 28).toFixed(1)}deg)`;
-  YOKES.forEach(y => { y.style.transform = yt; });
-  lever('lvP', 92 - S.thr * 70); lever('lvC', engineOn ? 30 : 92);
-  const t = new Date().toTimeString().slice(0, 5);
-  if (t !== clockText) { clockText = t; document.querySelectorAll('.clk').forEach(el => { el.textContent = t; }); }
+  // sun and sky in the plane's own axes, so the light in the cockpit turns with the plane
+  qInv.copy(S.q).invert();
+  sunLocal(sunB).applyQuaternion(qInv); skyB.set(0, 1, 0).applyQuaternion(qInv);
+  const c = viewer.canvas, aspect = c.clientWidth / Math.max(1, c.clientHeight), f = viewer.camera.frustum.fov;
+  CP.use(plane.cockpit || 'kingair');
+  CP.render({yaw: headYaw, pitch: headPitch, vfov: aspect >= 1 ? 2 * Math.atan(Math.tan(f / 2) / aspect) : f,
+    sun: sunB, skyUp: skyB, dirty, time: performance.now() / 1000, thr: S.thr, engineOn, ctlP: ctl.p, ctlR: ctl.r, lamps,
+    flashW: curW.some(k => !ackW.includes(k)), flashC: curC.some(k => !ackC.includes(k))});
 }
 
 function hud(dt) {
