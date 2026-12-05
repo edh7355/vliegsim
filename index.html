@@ -196,13 +196,14 @@ viewer.clock.currentTime = Cesium.JulianDate.fromDate(noon);
 viewer.clock.shouldAnimate = true;
 Cesium.createOsmBuildingsAsync().then(b => scene.primitives.add(b)).catch(() => {});
 // Aircraft to choose from (V). eye: pilot's eye [forward, up] in metres from the physics point; len sizes the outside cameras.
-// The Airbus models are made in Blender by models/make_airbus.py. They all still fly with the small plane's flight model.
+// A220: made in Blender by models/make_airbus.py. A320, A350, A380: Sketchfab models (CC-BY 4.0, see README),
+// prepared by models/prep_model.py. They all still fly with the small plane's flight model.
 const PLANES = [
   {name: 'Propvliegtuig', url: 'Cesium_Air.glb', scale: 0.6, eye: [2, 1.4], len: 13},
   {name: 'A220-300', url: 'models/A220.glb', scale: 1, eye: [15.8, 2.4], len: 38.7},
-  {name: 'A320neo', url: 'models/A320.glb', scale: 1, eye: [13.8, 2.8], len: 37.6},
-  {name: 'A350-900', url: 'models/A350.glb', scale: 1, eye: [29.8, 4.0], len: 66.8},
-  {name: 'A380-800', url: 'models/A380.glb', scale: 1, eye: [33.0, 6.5], len: 72.7},
+  {name: 'A320 Lufthansa', url: 'models/A320.glb', scale: 1, eye: [15.3, 2.9], len: 37.6},
+  {name: 'A350-900', url: 'models/A350.glb', scale: 1, eye: [29.0, 4.6], len: 66.8},
+  {name: 'A380-800', url: 'models/A380.glb', scale: 1, eye: [27.8, 6.7], len: 72.7},
 ];
 let pi = Math.min(+localStorage.plane || 0, PLANES.length - 1), plane = PLANES[pi], model = null;
 async function loadPlane(i) {
