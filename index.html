@@ -95,12 +95,13 @@ if (ION_TOKEN) Cesium.Ion.defaultAccessToken = ION_TOKEN;
 const $ = id => document.getElementById(id);
 const V3 = THREE.Vector3, Q = THREE.Quaternion;
 // Runway ends from OurAirports (public domain); you start at the end, facing down the runway.
+// end = the far end, w = width in metres, d = displaced thresholds in metres [this end, far end], big = full runway lighting
 const AIRPORTS = [
-  {id: 'EBBR', name: 'Brussel-Zaventem', rwy: '25R', lat: 50.912601, lon: 4.502630, hdg: 245, ft: 110},
-  {id: 'EBAW', name: 'Antwerpen-Deurne', rwy: '29', lat: 51.187801, lon: 4.473050, hdg: 289.8, ft: 39},
-  {id: 'EBOS', name: 'Oostende', rwy: '26', lat: 51.2034, lon: 2.89727, hdg: 256, ft: 13},
-  {id: 'EHAM', name: 'Amsterdam Schiphol', rwy: '18R', lat: 52.362701, lon: 4.711930, hdg: 183, ft: -13},
-  {id: 'LOWI', name: 'Innsbruck (Alpen)', rwy: '26', lat: 47.261632, lon: 11.357028, hdg: 261, ft: 1900},
+  {id: 'EBBR', name: 'Brussel-Zaventem', rwy: '25R', lat: 50.912601, lon: 4.502630, hdg: 245, ft: 110, end: [50.898899, 4.455660], w: 45, d: [300, 258], big: 1},
+  {id: 'EBAW', name: 'Antwerpen-Deurne', rwy: '29', lat: 51.187801, lon: 4.473050, hdg: 289.8, ft: 39, end: [51.192402, 4.452770], w: 45, d: [0, 144]},
+  {id: 'EBOS', name: 'Oostende', rwy: '26', lat: 51.2034, lon: 2.89727, hdg: 256, ft: 13, end: [51.196602, 2.852770], w: 45, d: [415, 300], big: 1},
+  {id: 'EHAM', name: 'Amsterdam Schiphol', rwy: '18R', lat: 52.362701, lon: 4.711930, hdg: 183, ft: -13, end: [52.328602, 4.708840], w: 60, d: [270, 0], big: 1},
+  {id: 'LOWI', name: 'Innsbruck (Alpen)', rwy: '26', lat: 47.261632, lon: 11.357028, hdg: 261, ft: 1900, end: [47.258801, 11.330922], w: 45, d: [0, 60]},
 ];
 
 // ---------- the world ----------
@@ -124,7 +125,7 @@ viewer.clock.shouldAnimate = true;
 // Google's photorealistic 3D world: real runways, buildings and trees. The terrain stays underneath for the physics.
 // Until it loads you get the aerial photos with simple OSM buildings. The demo key is shared by everyone and often over
 // Google's per-minute limit (error 429), so it tries again every minute, ten times.
-let photo = null, osm = null, photoTries = 0, groundOff = 0, offGoal = 0;
+let photo = null, osm = null, photoTries = 0, groundOff = 0, offGoal = 0, photoGen = 0;
 async function tryPhoto() {
   try {
     const t = await Cesium.createGooglePhotorealistic3DTileset();
@@ -134,7 +135,7 @@ async function tryPhoto() {
       float d = clamp(0.6 + 4.0 * y, 0.2, 1.0), warm = clamp(y * 6.0, 0.0, 1.0);
       material.diffuse *= pow(vec3(d, d * (0.84 + 0.16 * warm), d * (0.72 + 0.28 * warm)), vec3(2.2)); // colours are linear here
     }`});
-    photo = scene.primitives.add(t);
+    photo = scene.primitives.add(t); photoGen++;
     if (osm) { scene.primitives.remove(osm); osm = null; }
   } catch (err) {
     if (!osm) osm = scene.primitives.add(await Cesium.createOsmBuildingsAsync().catch(() => new Cesium.PrimitiveCollection()));
@@ -196,6 +197,97 @@ function updateLights(now) {
     l.b.position = toC3(toECEF(w1.copy(S.pos).addScaledVector(fwd, l.f).addScaledVector(right, l.r).addScaledVector(up, l.u), w2));
     const c = Cesium.Color.clone(l.col, lampCol); c.alpha = Math.min(1, k); l.b.color = c;
     l.b.width = l.b.height = l.px * (0.6 + 0.4 * k);
+  }
+}
+
+// ---------- runway lights: at dusk and at night, the PAPI always ----------
+const glowLow = (() => { // the bright core sits low: anchored at its bottom, the ground in front can't cut the glow in half
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), r = g.createRadialGradient(32, 44, 0, 32, 44, 32);
+  r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.16, 'rgba(255,255,255,.95)');
+  r.addColorStop(0.36, 'rgba(255,255,255,.3)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 64, 64); return c;
+})();
+const RCOL = {w: '#fff0d2', a: '#ffffff', y: '#ffc23a', r: '#ff2a1c', g: '#2bff7a'}; // edge (warm), white, yellow, red, green
+for (const k in RCOL) RCOL[k] = Cesium.Color.fromCssColorString(RCOL[k]);
+const runways = [], rcol = new Cesium.Color(), vL = new Cesium.Cartesian3(), lift = new Cesium.Cartesian3(0, 0, -2);
+async function buildRunway(ap) {
+  const rw = {ap, gen: photoGen, lights: [], bb: scene.primitives.add(new Cesium.BillboardCollection({scene}))};
+  ap.rwLit = rw; runways.push(rw);
+  const la = ap.lat * Math.PI / 180, kx = 6371000 * Math.cos(la) * Math.PI / 180, ky = 6371000 * Math.PI / 180;
+  const e = (ap.end[1] - ap.lon) * kx, n = (ap.end[0] - ap.lat) * ky, L = Math.hypot(e, n), ue = e / L, un = n / L;
+  const at = (s, x) => Cesium.Cartographic.fromDegrees(ap.lon + (ue * s + un * x) / kx, ap.lat + (un * s - ue * x) / ky); // s along, x to the right
+  // ground height along the centreline every 150 m, from 900 m before this end to 900 m past the far end
+  const ss = []; for (let s = -900; s < L + 1050; s += 150) ss.push(s);
+  let terr = ss.map(() => ap.ft * 0.3048);
+  try { terr = (await Cesium.sampleTerrainMostDetailed(tp, ss.map(s => at(s, 0)))).map((c, i) => Number.isFinite(c.height) ? c.height : terr[i]); } catch (err) { /* published elevation */ }
+  const off = ss.map(() => NaN); // how far Google's runway lies above the terrain
+  if (photo) try {
+    const on = ss.map((s, i) => i).filter(i => ss[i] >= 0 && ss[i] <= L);
+    const got = await scene.sampleHeightMostDetailed(on.map(i => at(ss[i], 0)), [model, lightBB, rw.bb]);
+    on.forEach((i, j) => { if (Number.isFinite(got[j].height)) off[i] = got[j].height - terr[i]; });
+  } catch (err) { /* stay on the terrain */ }
+  const ok = off.filter(Number.isFinite).sort((a, b) => a - b), avg = ok.length ? ok[ok.length >> 1] : 0; // the median
+  off.forEach((o, i) => { if (Math.abs(o - avg) > 8) off[i] = NaN; }); // a runway is flat: ignore odd samples
+  const hs = ss.map((s, i) => terr[i] + (Number.isFinite(off[i]) ? off[i] : avg));
+  const hAt = s => { const q = clamp((s + 900) / 150, 0, ss.length - 1.001), i = Math.floor(q); return hs[i] + (hs[i + 1] - hs[i]) * (q - i); };
+  const add = (kind, s, x, px, more) => {
+    const c = at(s, x); c.height = hAt(s) + (kind.startsWith('als') || kind.startsWith('rab') ? 0.8 : 0.35);
+    rw.lights.push({kind, s, x, k: '', ...more, b: rw.bb.add({image: glowLow, position: Cesium.Cartographic.toCartesian(c), show: false,
+      width: px, height: px, verticalOrigin: Cesium.VerticalOrigin.BOTTOM, eyeOffset: lift, scaleByDistance: new Cesium.NearFarScalar(60, 1, 3000, 0.3)})});
+  };
+  const half = ap.w / 2, [dA, dB] = ap.d, tA = dA, tB = L - dB; // the two landing thresholds
+  for (let s = 0; s < L + 59; s += 60) for (const x of [-half - 1.5, half + 1.5]) add('edge', Math.min(s, L), x, 12);
+  for (let x = -half; x <= half + 0.1; x += 3) { add('thrA', tA, x, 14); add('endA', 0, x, 14); add('thrB', tB, x, 14); add('endB', L, x, 14); }
+  for (const [S0, dir, A] of [[tA, -1, 'A'], [tB, 1, 'B']]) { // the approach side of each threshold: dir = which way is outward
+    for (let j = 1; ap.big && j <= 5; j++) for (const sd of [-1, 1]) add('thr' + A, S0, sd * (half + 1.5 + 2.5 * j), 14); // wing bars
+    for (let d = ap.big ? 30 : 60; d <= (ap.big ? 900 : 420); d += ap.big ? 30 : 60) { // approach lights: a barrette every 30 m, crossbars
+      for (let x = -2; x <= 2; x += ap.big ? 1 : 2) add('als' + A, S0 + dir * d, x, 13);
+      const bar = {150: 6, 300: 15, 450: 11, 600: 13, 750: 15}[d];
+      if (bar && (ap.big || d === 300)) for (let x = 4; x <= bar; x += 1.5) for (const sd of [-1, 1]) add('als' + A, S0 + dir * d, sd * x, 13);
+      if (ap.big && d >= 330) add('rab' + A, S0 + dir * d, 0, 40, {i: (900 - d) / 30}); // the flashers, from the outside in
+    }
+    for (let d = 60; ap.big && d <= 900; d += 60) for (const sd of [-1, 1]) for (let j = 0; j < 3; j++) add('tdz' + A, S0 - dir * d, sd * (9 + 1.5 * j), 8);
+    for (let u = 0; u < 4; u++) add('papi' + A, S0 - dir * 330, dir * (half + 15 + 9 * u), 18, {deg: [3.5, 3.1667, 2.8333, 2.5][u]}); // on the pilot's left
+  }
+  for (let s = tA; ap.big && s <= tB; s += 30) add('cl', s, 0, 9);
+  const c0 = Cesium.Cartographic.toCartesian(at(0, 0)), c1 = Cesium.Cartographic.toCartesian(at(L, 0));
+  Object.assign(rw, {L, tA, tB, o: c0, mid: Cesium.Cartesian3.midpoint(c0, c1, new Cesium.Cartesian3()),
+    ax: Cesium.Cartesian3.normalize(Cesium.Cartesian3.subtract(c1, c0, new Cesium.Cartesian3()), new Cesium.Cartesian3()),
+    up: ell.geodeticSurfaceNormal(c0, new Cesium.Cartesian3()), ready: true});
+}
+let rwCheck = 0;
+function updateRunways(now) {
+  const cam = viewer.camera.positionWC;
+  if (now > rwCheck && !loading) { // every few seconds (not while loading: the ground is not there yet): light the runways within 40 km (again, when the 3D world changed)
+    rwCheck = now + 3000;
+    for (const rw of runways) if (rw.ready && rw.gen !== photoGen) { scene.primitives.remove(rw.bb); runways.splice(runways.indexOf(rw), 1); rw.ap.rwLit = null; }
+    for (const a of AIRPORTS) if (!a.rwLit && Cesium.Cartesian3.distance(cam, Cesium.Cartesian3.fromDegrees(a.lon, a.lat, a.ft * 0.3048, ell, c3)) < 40000) buildRunway(a);
+  }
+  const night = clamp((0.12 - sunLocal(tmp).y) / 0.08, 0, 1), rab = Math.floor((now / 500) % 1 * 20); // the rabbit runs in twice a second
+  for (const rw of runways) {
+    if (!rw.ready) continue;
+    rw.bb.show = Cesium.Cartesian3.distance(cam, rw.mid) < 40000;
+    if (!rw.bb.show) continue;
+    const cs = Cesium.Cartesian3.dot(Cesium.Cartesian3.subtract(cam, rw.o, vL), rw.ax), L = rw.L; // the camera, metres along the runway
+    for (const l of rw.lights) {
+      const K = l.kind, s = l.s, A = K.endsWith('A');
+      let c = '', a = night;
+      if (K === 'edge') c = (s < 600 && cs > 600) || (s > L - 600 && cs < L - 600) ? 'y' : 'w'; // the last 600 m ahead are yellow
+      else if (K === 'cl') { const rem = cs < s ? L - s : s; c = rem < 300 ? 'r' : rem < 900 && Math.round(s / 30) % 2 ? 'r' : 'w'; }
+      else if (K === 'thrA') c = cs < rw.tA ? 'g' : ''; else if (K === 'thrB') c = cs > rw.tB ? 'g' : ''; // green towards the approach
+      else if (K === 'endA') c = cs > 0 ? 'r' : ''; else if (K === 'endB') c = cs < L ? 'r' : ''; // red towards the runway
+      else if (A ? cs > (K.startsWith('tdz') || K.startsWith('papi') ? s : rw.tA) : cs < (K.startsWith('tdz') || K.startsWith('papi') ? s : rw.tB)) c = ''; // the rest only shines towards its own approach
+      else if (K.startsWith('papi')) {
+        Cesium.Cartesian3.subtract(cam, l.b.position, vL);
+        c = Math.asin(Cesium.Cartesian3.dot(vL, rw.up) / Cesium.Cartesian3.magnitude(vL)) * DEG > l.deg ? 'a' : 'r'; a = Math.max(0.85, night);
+      } else if (K.startsWith('rab')) c = l.i === rab ? 'a' : '';
+      else c = 'a'; // approach and touchdown-zone lights
+      const k = c && a > 0.05 ? c + Math.round(a * 10) : '';
+      if (k === l.k) continue;
+      l.k = k; l.b.show = !!k;
+      if (k) { Cesium.Color.clone(RCOL[c], rcol).alpha = Math.round(a * 10) / 10; l.b.color = rcol; }
+    }
   }
 }
 
@@ -911,7 +1003,7 @@ function frame(now) {
     sampleGround(now); groundOff += S.ground ? clamp(offGoal - groundOff, -dt, dt) : offGoal - groundOff; // no jumps while rolling
     if (!S.paused) { for (let i = 0; i < 3 && !S.crashed; i++) step(dt / 3); recentre(); }
     fwd.set(0, 0, -1).applyQuaternion(S.q); up.set(0, 1, 0).applyQuaternion(S.q); right.set(1, 0, 0).applyQuaternion(S.q);
-    placeModel(); updateLights(now); updateCamera(S.paused ? 1 : dt); hud(dt);
+    placeModel(); updateLights(now); updateRunways(now); updateCamera(S.paused ? 1 : dt); hud(dt);
   }
   viewer.resize(); viewer.render();
   requestAnimationFrame(frame);
