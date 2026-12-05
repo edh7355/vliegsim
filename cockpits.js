@@ -18,11 +18,12 @@ function grainTex() {
   grain = new T.CanvasTexture(c); grain.wrapS = grain.wrapT = T.RepeatWrapping; grain.repeat.set(6, 6);
   return grain;
 }
+let envNow = 0.5; // how strongly the soft room reflections light the cockpit: less at dusk and night
 function mat(hex, rough = 0.8, metal = 0.05, bump = false) {
   const key = [hex, rough, metal, bump].join();
   if (!mats.has(key)) {
     mats.set(key, new T.MeshStandardMaterial({
-      color: new T.Color(hex).convertSRGBToLinear(), roughness: rough, metalness: metal, envMapIntensity: 0.5,
+      color: new T.Color(hex).convertSRGBToLinear(), roughness: rough, metalness: metal, envMapIntensity: envNow,
       ...(bump ? {bumpMap: grainTex(), bumpScale: 0.0006} : {}),
     }));
   }
@@ -59,6 +60,26 @@ function roundedPath(path, pts, r) { // closed polygon with rounded corners, pts
   path.closePath(); return path;
 }
 function label(g, text, x, y, px, col, wt = 800) { g.font = `${wt} ${px}px Figtree, system-ui`; g.fillStyle = col; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, x, y); }
+// printed white labels on a panel, w by h metres. items: {u, v, t, s} text or {u, v, to: [u2, v2]} line, in metres
+// from the label's centre (u right, v up). Returns the mesh; its material glows when the panel lights are on.
+function placard(p, w, h, items) {
+  const k = 6000, t = canvasTex(Math.round(w * k), Math.round(h * k), g => {
+    g.strokeStyle = '#c9cdd1'; g.lineWidth = 3; g.lineCap = 'round';
+    for (const it of items) {
+      const X = (it.u + w / 2) * k, Y = (h / 2 - it.v) * k;
+      if (it.to) { g.beginPath(); g.moveTo(X, Y); g.lineTo((it.to[0] + w / 2) * k, (h / 2 - it.to[1]) * k); g.stroke(); }
+      else label(g, it.t, X, Y, (it.s || 0.0042) * k, it.dim ? '#a9aeb3' : '#e6e8ea', 700);
+    }
+  });
+  const m = new T.MeshStandardMaterial({map: t, transparent: true, roughness: 0.9, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0, depthWrite: false});
+  const o = add(p, new T.PlaneGeometry(w, h), m); o.userData.lit = true;
+  return o;
+}
+// an invisible box the mouse can hit: bigger than the small switch it belongs to, so it is easy to click
+const hitM = new T.MeshBasicMaterial();
+function hitBox(p, list, w, h, d, x, y, z, pick, tip) {
+  const o = box(p, w, h, d, hitM, x, y, z); o.visible = false; o.userData = {pick, tip, lit: true}; list.push(o); return o;
+}
 function lampFace(text, col, on) {
   return canvasTex(256, 112, (g, w, h) => {
     g.fillStyle = on ? col : '#17191c'; g.fillRect(0, 0, w, h);
@@ -111,16 +132,22 @@ class Layer {
     this.hemi.position.copy(v.skyUp);
     this.sun.target.position.set(0.36, -0.4, -0.4);
     this.sun.position.copy(v.sun).multiplyScalar(4).add(this.sun.target.position);
-    this.sun.intensity = v.sun.y > -0.05 ? 1.7 : 0;
+    // daylight fades as the sun sets, so at dusk and night the panel lights matter
+    const elev = v.sun.dot(v.skyUp), day = Math.min(1, Math.max(0, (elev + 0.08) / 0.2));
+    this.sun.intensity = 1.7 * Math.min(1, Math.max(0, (elev + 0.03) / 0.1));
+    this.hemi.intensity = 0.03 + 0.42 * day;
+    const env = 0.06 + 0.44 * day;
+    if (Math.abs(env - envNow) > 0.01) { envNow = env; for (const m of mats.values()) m.envMapIntensity = env; }
     for (const k of v.dirty) this.tex[k].needsUpdate = true;
     this.cp.update(v);
     r.render(this.scene, cam);
   }
-  pick(x, y) { // what part of the cockpit is under the mouse (for the master lamps)
+  pick(x, y) { // the clickable part of the cockpit under the mouse: {pick: its id, tip: its name}, or null
     const c = this.renderer.domElement;
+    if (!this.cp || !c.clientWidth) return null;
     this.ray.setFromCamera({x: x / c.clientWidth * 2 - 1, y: -(y / c.clientHeight) * 2 + 1}, this.camera);
     const hit = this.ray.intersectObjects(this.cp.pickable, false)[0];
-    return hit ? hit.object.userData.pick : null;
+    return hit ? hit.object.userData : null;
   }
 }
 
@@ -162,7 +189,8 @@ function kingAir(tex) {
     const off = lampFace(kind === 'w' ? 'ALARM' : 'OPGELET', kind === 'w' ? RED : AMBER, false);
     const on = lampFace(kind === 'w' ? 'ALARM' : 'OPGELET', kind === 'w' ? RED : AMBER, true);
     const m = screen(G, off, 0.052, 0.023, x, -0.12, -0.7485);
-    Object.assign(m.userData, {pick: kind === 'w' ? 'mw' : 'mc', kind, on, off}); lamps.push(m); pickable.push(m);
+    Object.assign(m.userData, {pick: kind === 'w' ? 'mw' : 'mc', tip: kind === 'w' ? 'Hoofdalarm (klik om te bevestigen)' : 'Hoofdwaarschuwing (klik om te bevestigen)', kind, on, off});
+    lamps.push(m); pickable.push(m);
   }
   const apFace = canvasTex(1024, 128, (g, w, h) => {
     g.fillStyle = '#0d0e10'; g.fillRect(0, 0, w, h);
@@ -183,25 +211,72 @@ function kingAir(tex) {
   const display = (x, y, w, h, map) => {
     const bw = w + 0.06, bh = h + 0.065;
     rbox(G, bw, bh, 0.022, 0.009, bezelM, x, y - 0.012, -0.764);
-    screen(G, map, w, h, x, y, -0.7525);
+    const s = screen(G, map, w, h, x, y, -0.7525);
     for (let i = 0; i < 12; i++) rbox(G, 0.016, 0.008, 0.006, 0.002, keyM, x - w / 2 + w * (i + 0.5) / 12, y - h / 2 - 0.022, -0.751);
     for (const sx of [-1, 1]) for (const dy of [0.07, 0, -0.07]) cylZ(G, 0.0085, 0.014, knobM, x + sx * (bw / 2 - 0.015), y + dy * h / 0.19, -0.746);
+    return s;
   };
-  display(0, -0.345, 0.25, 0.1875, tex.pfd);
-  display(C, -0.335, 0.30, 0.225, tex.mfd);
-  display(0.72, -0.345, 0.25, 0.1875, tex.pfd);
-  rbox(G, 0.112, 0.112, 0.02, 0.008, bezelM, -0.245, -0.3, -0.765);       // standby instrument
+  const glass = [display(0, -0.345, 0.25, 0.1875, tex.pfd), display(C, -0.335, 0.30, 0.225, tex.mfd), display(0.72, -0.345, 0.25, 0.1875, tex.pfd)];
+  rbox(G, 0.112, 0.112, 0.02, 0.008, bezelM, -0.245, -0.3, -0.765);       // standby instrument, on its own battery
   screen(G, tex.stby, 0.09, 0.09, -0.245, -0.3, -0.7545);
-  // annunciator strip under the middle screen, redrawn when a lamp changes
-  const ann = canvasTex(600, 100), annCtx = ann.image.getContext('2d');
-  rbox(G, 0.31, 0.058, 0.012, 0.004, bezelM, C, -0.548, -0.77);
-  screen(G, ann, 0.3, 0.05, C, -0.548, -0.7635);
-  // toggle switches either side
-  const toggles = (x0, y, n) => { for (let i = 0; i < n; i++) {
-    const x = x0 + i * 0.032; rbox(G, 0.022, 0.03, 0.006, 0.002, blackM, x, y, -0.773);
-    const s = cylZ(G, 0.003, 0.022, metalM, x, y + 0.004, -0.762); s.rotation.x = Math.PI / 2 - 0.35;
-  } };
-  toggles(-0.31, -0.42, 4); toggles(-0.31, -0.5, 4); toggles(0.9, -0.42, 5); toggles(0.9, -0.5, 5);
+  // annunciator panel under the middle screen, three rows, redrawn when a lamp changes
+  const ann = canvasTex(600, 150), annCtx = ann.image.getContext('2d');
+  rbox(G, 0.25, 0.069, 0.012, 0.004, bezelM, 0.41, -0.555, -0.77);
+  screen(G, ann, 0.24, 0.06, 0.41, -0.555, -0.7635);
+
+  // toggle switches with printed names: up is on. Every one clicks; the page decides which ones do something.
+  const sws = [], placards = [];
+  const toggle = (x, y, id, tip) => {
+    rbox(G, 0.022, 0.03, 0.006, 0.002, blackM, x, y, -0.773);
+    const pv = new T.Group(); pv.position.set(x, y, -0.77); G.add(pv);
+    cylZ(pv, 0.0026, 0.02, metalM, 0, 0, 0.01);
+    add(pv, new T.SphereGeometry(0.0038, 12, 8), metalM, 0, 0, 0.02);
+    hitBox(G, pickable, 0.028, 0.042, 0.04, x, y, -0.76, id, tip);
+    sws.push({id, pv});
+  };
+  // two blocks of five, left of the pilot and right of the copilot: [id, printed name, full name]
+  const block = (cx, rows) => {
+    const items = [];
+    rows.forEach(([head, list], r) => {
+      const y = -0.435 - r * 0.09;
+      items.push({u: 0, v: y + 0.042 + 0.4875, t: head, s: 0.0036, dim: true});
+      list.forEach(([id, name, tip], i) => {
+        const x = cx - 0.06 + i * 0.03; toggle(x, y, id, tip);
+        items.push({u: x - cx, v: y + 0.024 + 0.4875, t: name, s: 0.0032});
+      });
+    });
+    return items;
+  };
+  const left = block(-0.265, [
+    ['ELEKTRISCH', [['bat', 'BAT', 'Batterij'], ['genL', 'GEN L', 'Generator links'], ['genR', 'GEN R', 'Generator rechts'], ['avn', 'AVIONICA', 'Avionica (de schermen)'], ['panel', 'PANEEL', 'Paneelverlichting']]],
+    ['BUITENLICHTEN', [['land', 'LANDING', 'Landingslichten'], ['taxi', 'TAXI', 'Taxilicht'], ['nav', 'NAV', 'Navigatielichten'], ['beacon', 'BAKEN', 'Zwaailicht (baken)'], ['strobe', 'STROBE', 'Flitslichten (strobe)']]],
+  ]);
+  left.push({u: -0.045, v: -0.1035, t: 'PARKEERREM', s: 0.0032});
+  const right = block(0.965, [
+    ['IJSBESCHERMING', [['pitotL', 'PITOT L', 'Pitotverwarming links'], ['pitotR', 'PITOT R', 'Pitotverwarming rechts'], ['ruitL', 'RUIT L', 'Ruitverwarming links'], ['ruitR', 'RUIT R', 'Ruitverwarming rechts'], ['inlaat', 'INLAAT', 'Inlaatverwarming motoren']]],
+    ['CABINE', [['gordels', 'GORDELS', 'Gordelteken in de cabine'], ['cabine', 'LICHT', 'Cabineverlichting'], ['airco', 'AIRCO', 'Airco'], ['vent', 'VENT', 'Ventilator'], ['druk', 'DRUK', 'Cabinedruk']]],
+  ]);
+  for (const [cx, items] of [[-0.265, left], [0.965, right]]) {
+    const p = placard(G, 0.165, 0.215, items); p.position.set(cx, -0.4875, -0.7745); placards.push(p.material);
+  }
+  // parking brake: a T-handle under the switches, pulled out when set
+  const park = new T.Group(); park.position.set(-0.31, -0.572, -0.775); G.add(park);
+  cylZ(park, 0.0035, 0.034, metalM, 0, 0, 0.017);
+  rbox(park, 0.046, 0.011, 0.011, 0.004, mat('#7a1c17', 0.5), 0, 0, 0.036);
+  hitBox(G, pickable, 0.06, 0.03, 0.06, -0.31, -0.572, -0.75, 'park', 'Parkeerrem');
+
+  // landing gear handle with a wheel-shaped knob (lit red while the gear moves) and three green lamps above it
+  rbox(G, 0.05, 0.1, 0.006, 0.002, blackM, 0.232, -0.548, -0.773);
+  box(G, 0.01, 0.06, 0.002, mat('#050505', 1), 0.232, -0.553, -0.7695);
+  const gearPv = new T.Group(); gearPv.position.set(0.232, -0.575, -0.77); G.add(gearPv);
+  box(gearPv, 0.007, 0.007, 0.045, metalM, 0, 0, 0.022);
+  const gearKnobM = new T.MeshStandardMaterial({color: '#dcdfe1', roughness: 0.45, emissive: '#ff1e10', emissiveIntensity: 0});
+  add(gearPv, new T.CylinderGeometry(0.014, 0.014, 0.014, 22).rotateZ(Math.PI / 2), gearKnobM, 0, 0, 0.05);
+  const gearLampM = new T.MeshBasicMaterial({color: '#0d2414', toneMapped: false});
+  for (const x of [0.217, 0.232, 0.247]) { const o = rbox(G, 0.011, 0.011, 0.004, 0.0015, gearLampM, x, -0.507, -0.7695); o.userData.lit = true; }
+  const gearPl = placard(G, 0.024, 0.07, [{u: 0, v: 0.024, t: 'IN', s: 0.0036}, {u: 0, v: -0.022, t: 'UIT', s: 0.0036}]);
+  gearPl.position.set(0.27, -0.553, -0.7745); placards.push(gearPl.material);
+  hitBox(G, pickable, 0.05, 0.11, 0.06, 0.232, -0.55, -0.75, 'gear', 'Landingsgestel');
   // circuit breakers on the right side wall
   rbox(G, 0.02, 0.2, 0.5, 0.006, panelM, 1.058, -0.32, -0.35);
   const cb = new T.InstancedMesh(new T.CylinderGeometry(0.0055, 0.0055, 0.014, 12).rotateZ(Math.PI / 2), blackM, 48);
@@ -239,6 +314,43 @@ function kingAir(tex) {
   const prop = [-0.015, 0.015].map(x => lever(x, p => rbox(p, 0.026, 0.03, 0.03, 0.01, mat('#2d66c9', 0.45, 0.1), 0, 0.135, 0)));
   const cond = [0.055, 0.085].map(x => lever(x, p => rbox(p, 0.026, 0.03, 0.03, 0.01, mat('#b8342a', 0.45, 0.1), 0, 0.135, 0)));
   prop.forEach(l => { l.rotation.x = -0.4; });
+  const flapLever = lever(0.115, p => rbox(p, 0.036, 0.011, 0.022, 0.005, mat('#d6d8da', 0.5), 0, 0.135, 0));
+  box(ped, 0.008, 0.002, 0.3, blackM, 0.115, 0.001, 0.2);
+  hitBox(ped, pickable, 0.06, 0.17, 0.08, 0.07, 0.09, 0.22, 'cond', 'Brandstofhendels (motor)');
+  hitBox(ped, pickable, 0.032, 0.17, 0.08, 0.12, 0.09, 0.22, 'flaps', 'Flaps');
+  const pedPl = placard(ped, 0.26, 0.05, [
+    {u: -0.07, v: 0, t: 'VERMOGEN', s: 0.0036}, {u: 0, v: 0, t: 'PROP', s: 0.0036},
+    {u: 0.07, v: 0, t: 'BRANDSTOF', s: 0.0036}, {u: 0.115, v: 0.012, t: 'FLAPS', s: 0.0036}]);
+  pedPl.rotation.x = -Math.PI / 2; pedPl.position.set(0, 0.0025, 0.375); placards.push(pedPl.material);
+  // flap position indicator next to the handle: UP, APPROACH, DOWN
+  const flapTex = canvasTex(160, 160), flapCtx = flapTex.image.getContext('2d');
+  const flapDial = screen(ped, flapTex, 0.042, 0.042, 0.105, 0.003, 0.465); flapDial.rotation.x = -Math.PI / 2;
+  // elevator trim wheel, half sunk into the left side of the pedestal
+  const wheel = add(ped, new T.CylinderGeometry(0.08, 0.08, 0.022, 48).rotateZ(Math.PI / 2), mat('#141516', 0.7), -0.14, -0.05, 0.3);
+  for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; box(wheel, 0.024, 0.004, 0.012, mat('#2a2c2e', 0.6), 0, Math.cos(a) * 0.079, Math.sin(a) * 0.079).rotation.x = -a; }
+  box(wheel, 0.023, 0.03, 0.004, mat('#e8e8e8', 0.6), 0, 0.066, 0);
+
+  // rudder pedals in front of both seats, moving with the rudder
+  const pedals = [];
+  for (const x0 of [0, 0.72]) for (const s of [-1, 1]) {
+    const pg = new T.Group(); pg.position.set(x0 + s * 0.105, -0.95, -0.8); G.add(pg);
+    const plate = rbox(pg, 0.07, 0.12, 0.014, 0.005, knobM, 0, 0, 0); plate.rotation.x = -0.5;
+    for (let i = 0; i < 4; i++) box(plate, 0.06, 0.004, 0.004, blackM, 0, -0.04 + i * 0.027, 0.008);
+    beam(pg, V(0, 0.05, -0.03), V(0, 0.2, -0.09), 0.012, 0.012, trimM);
+    pedals.push({pg, s});
+  }
+  // magnetic compass on top of the glareshield, by the centre post
+  rbox(G, 0.07, 0.045, 0.05, 0.008, blackM, C, -0.068, -0.86);
+  const compTex = canvasTex(256, 112), compCtx = compTex.image.getContext('2d');
+  screen(G, compTex, 0.05, 0.022, C, -0.066, -0.8345).material.color.setScalar(0.85);
+  // windscreen glass: barely there, with a faint reflection
+  const glassM = new T.MeshStandardMaterial({color: '#c4d8e4', transparent: true, opacity: 0.06, roughness: 0.04, metalness: 0, envMapIntensity: envNow, side: T.DoubleSide, depthWrite: false});
+  mats.set('windscreen', glassM);
+  const pane = pts => { const g = new T.BufferGeometry().setFromPoints(pts); g.setIndex([0, 1, 2, 0, 2, 3]); g.computeVertexNormals(); const o = add(G, g, glassM); o.userData.lit = true; };
+  pane([V(-0.34, -0.098, -0.985), V(C, -0.098, -1.1), V(C, 0.34, -0.6), V(-0.35, 0.34, -0.59)]);
+  pane([V(C, -0.098, -1.1), V(1.06, -0.098, -0.985), V(1.07, 0.34, -0.59), V(C, 0.34, -0.6)]);
+  // warm flood light over the panel, for the panel-lights switch
+  const flood = new T.PointLight(0xffd6a6, 0, 1.6, 2); flood.position.set(C, 0.22, -0.45); G.add(flood);
   // seats
   for (const x of [0, 0.72]) {
     rbox(G, 0.48, 0.11, 0.5, 0.04, leatherM, x, -0.68, 0.16);
@@ -246,7 +358,7 @@ function kingAir(tex) {
     rbox(G, 0.26, 0.16, 0.09, 0.04, leatherM, x, 0.1, 0.52);
   }
 
-  let annKey = '', clockText = '';
+  let annKey = '', clockText = '', flapShown = -1, compShown = -1;
   return {
     group: G, seat: -C, pickable,
     update(v) {
@@ -255,15 +367,50 @@ function kingAir(tex) {
       for (const {col, yk} of yokes) { col.position.z = -0.775 + v.ctlP * 0.06; yk.rotation.z = v.ctlR * 0.6; }
       power.forEach(l => { l.rotation.x = 0.45 - v.thr * 0.9; });
       cond.forEach(l => { l.rotation.x = v.engineOn ? -0.35 : 0.45; });
+      flapLever.rotation.x = [-0.35, 0, 0.35][v.sw.flaps];
+      for (const {pg, s} of pedals) pg.position.z = -0.8 + s * 0.035 * v.ctlY;
+      // switches, handles and lamps
+      for (const {id, pv} of sws) pv.rotation.x = v.sw[id] ? -0.6 : 0.6;
+      park.position.z = -0.775 + (v.sw.park ? 0.04 : 0);
+      gearPv.position.y = v.sw.gear ? -0.575 : -0.53;
+      gearLampM.color.set(v.gearGreen ? '#46ff73' : '#0d2414');
+      gearKnobM.emissiveIntensity = v.gearRed ? 1.4 : 0; gearKnobM.color.set(v.gearRed ? '#ff6a5a' : '#dcdfe1');
+      for (const s of glass) s.material.color.setScalar(v.avionics ? 1 : 0); // a dead screen is black
+      const lit = v.power && v.sw.panel;
+      for (const m of placards) m.emissiveIntensity = lit ? 0.9 : 0;
+      flood.intensity = lit ? 0.8 : 0;
+      if (Math.abs(v.flap - flapShown) > 0.005) {
+        flapShown = v.flap; const g = flapCtx;
+        g.fillStyle = '#0b0c0d'; g.fillRect(0, 0, 160, 160);
+        [['OP', 0], ['NAD', 0.5], ['LAND', 1]].forEach(([t, f]) => { const a = -2.2 + f * 2.2; label(g, t, 80 + Math.cos(a) * 52, 92 + Math.sin(a) * 52, 19, '#e6e8ea', 700); });
+        const a = -2.2 + v.flap * 2.2; g.strokeStyle = '#f5f5f5'; g.lineWidth = 7; g.lineCap = 'round';
+        g.beginPath(); g.moveTo(80, 92); g.lineTo(80 + Math.cos(a) * 34, 92 + Math.sin(a) * 34); g.stroke();
+        flapTex.needsUpdate = true;
+      }
+      if (Math.abs(v.hdg - compShown) > 0.4) { // the compass card, seen through its little window
+        compShown = v.hdg; const g = compCtx;
+        g.fillStyle = '#101112'; g.fillRect(0, 0, 256, 112);
+        g.strokeStyle = '#e8e8e8'; g.lineWidth = 3;
+        for (let d = Math.ceil((v.hdg - 45) / 5) * 5; d <= v.hdg + 45; d += 5) {
+          const x = 128 + (d - v.hdg) * 3, h = d % 10 ? 12 : 22;
+          g.beginPath(); g.moveTo(x, 112); g.lineTo(x, 112 - h); g.stroke();
+          const n = ((d % 360) + 360) % 360;
+          if (n % 30 === 0) label(g, {0: 'N', 90: 'O', 180: 'Z', 270: 'W'}[n] || String(n / 10), x, 46, 34, '#f2f2f2', 700);
+        }
+        g.fillStyle = '#ff8a1f'; g.fillRect(126, 0, 4, 112);
+        compTex.needsUpdate = true;
+      }
       const key = Object.entries(v.lamps).map(([k, on]) => on ? k : '').join();
       if (key !== annKey) {
         annKey = key; const g = annCtx;
-        g.fillStyle = '#0a0b0c'; g.fillRect(0, 0, 600, 100);
-        [['oilL', 'L OLIEDRUK', RED], ['oilR', 'R OLIEDRUK', RED], ['stall', 'OVERTREK', RED], ['genL', 'L GENERATOR', AMBER], ['genR', 'R GENERATOR', AMBER], ['brake', 'REMMEN', AMBER]]
+        g.fillStyle = '#0a0b0c'; g.fillRect(0, 0, 600, 150);
+        [['oilL', 'L OLIEDRUK', RED], ['oilR', 'R OLIEDRUK', RED], ['stall', 'OVERTREK', RED],
+         ['gear', 'LANDINGSGESTEL', RED], ['genL', 'L GENERATOR', AMBER], ['genR', 'R GENERATOR', AMBER],
+         ['bat', 'BATTERIJ UIT', AMBER], ['park', 'PARKEERREM', AMBER], ['brake', 'REMMEN', AMBER]]
           .forEach(([k, t, col], i) => {
-            const x = 6 + (i % 3) * 198, y = 6 + Math.floor(i / 3) * 46, on = v.lamps[k];
-            g.fillStyle = on ? col : '#17191c'; g.fillRect(x, y, 190, 40);
-            label(g, t, x + 95, y + 21, 21, on ? (col === RED ? '#fff' : '#2a1d00') : '#41464d');
+            const x = 5 + (i % 3) * 197, y = 5 + Math.floor(i / 3) * 48, on = v.lamps[k];
+            g.fillStyle = on ? col : '#17191c'; g.fillRect(x, y, 193, 43);
+            label(g, t, x + 96, y + 23, 20, on ? (col === RED ? '#fff' : '#2a1d00') : '#41464d');
           });
         ann.needsUpdate = true;
       }
