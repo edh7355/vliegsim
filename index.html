@@ -36,12 +36,30 @@ button{font:700 16px Figtree,system-ui;color:#08223a;background:#fff;border:0;bo
 #choices button small{opacity:.7;font-weight:500}
 #choices button:hover{background:rgba(255,255,255,.24)}
 button:focus-visible{outline:3px solid #3ddc84;outline-offset:3px}
-.cesium-viewer-bottom{opacity:.75}
-@media(max-width:700px){#keys{display:none}#hud{gap:6px 14px}#hud div b{font-size:19px}}
+#credits{position:fixed;top:6px;right:10px;max-width:60vw;font-size:11px;opacity:.8;text-align:right}
+/* cockpit: window frame over the view, instrument panel below it */
+#frame,#panel{display:none}
+body.cockpit #frame{display:block;position:fixed;inset:0;pointer-events:none}
+body.cockpit #frame svg{width:100%;height:100%}
+body.cockpit #panel{display:flex;position:fixed;left:0;right:0;bottom:0;height:clamp(200px,35vh,360px);justify-content:center;align-items:stretch;gap:18px;padding:20px 16px 14px;background:linear-gradient(#2c3137,#1a1d21)}
+#panel .glare{position:absolute;left:-2%;right:-2%;top:-22px;height:30px;background:#14171a;border-radius:50% 50% 0 0/100% 100% 0 0}
+#panel canvas{height:100%;border:7px solid #0b0c0e;border-radius:10px;background:#000;box-shadow:0 0 0 1px #3a3f45,0 6px 14px rgba(0,0,0,.5)}
+#pfd{aspect-ratio:4/3}#eis{aspect-ratio:160/300}
+body.cockpit #hud,body.cockpit #keys,body.cockpit #warn{display:none!important}
+@media(max-width:700px){#keys{display:none}#hud{gap:6px 14px}#hud div b{font-size:19px}#eis{display:none}}
 </style>
 </head>
 <body>
 <div id="globe"></div>
+<div id="credits"></div>
+<div id="frame"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+  <g fill="#15181b" stroke="#2c3137" stroke-width=".3">
+    <path d="M0 0H100V4.5H0Z"/>
+    <path d="M0 0H11L3.5 72H0Z"/><path d="M100 0H89L96.5 72H100Z"/>
+    <path d="M49.3 4.5H50.7L50.5 72H49.5Z"/>
+  </g>
+</svg></div>
+<div id="panel"><div class="glare"></div><canvas id="pfd" aria-label="Vlieginstrumenten"></canvas><canvas id="eis" aria-label="Motorscherm"></canvas></div>
 <div id="hud" class="glass">
   <div><span>Snelheid</span><b id="spd">0 kn</b></div>
   <div><span>Hoogte</span><b id="alt">0 ft</b></div>
@@ -54,8 +72,10 @@ button:focus-visible{outline:3px solid #3ddc84;outline-offset:3px}
 <div id="keys" class="glass">
   <kbd>W</kbd>/<kbd>S</kbd> gas &nbsp; <kbd>↑</kbd>/<kbd>↓</kbd> neus omlaag/omhoog<br>
   <kbd>←</kbd>/<kbd>→</kbd> rollen &nbsp; <kbd>A</kbd>/<kbd>D</kbd> roer (sturen op de grond)<br>
-  <kbd>B</kbd> rem &nbsp; <kbd>C</kbd> camera &nbsp; <kbd>I</kbd> hoogteroer omkeren<br>
-  <kbd>P</kbd> pauze &nbsp; <kbd>M</kbd> geluid &nbsp; <kbd>R</kbd> opnieuw &nbsp; <kbd>L</kbd> luchthaven
+  <kbd>B</kbd> rem &nbsp; <kbd>C</kbd> of <kbd>1</kbd>–<kbd>5</kbd> camera &nbsp; <kbd>I</kbd> hoogteroer omkeren<br>
+  Vrije camera: slepen om te draaien, scrollen om te zoomen<br>
+  <kbd>E</kbd> motor aan/uit &nbsp; <kbd>M</kbd> geluid aan/uit (start uit)<br>
+  <kbd>P</kbd> pauze &nbsp; <kbd>R</kbd> opnieuw &nbsp; <kbd>L</kbd> luchthaven
 </div>
 <div id="warn">OVERTREK</div>
 <div id="overlay">
@@ -92,18 +112,19 @@ try { tp = await Cesium.createWorldTerrainAsync(); } catch (err) { tp = new Cesi
 const viewer = new Cesium.Viewer('globe', {
   terrainProvider: tp, animation: false, timeline: false, baseLayerPicker: false, geocoder: false,
   homeButton: false, sceneModePicker: false, navigationHelpButton: false, fullscreenButton: false,
-  infoBox: false, selectionIndicator: false, useDefaultRenderLoop: false,
+  infoBox: false, selectionIndicator: false, useDefaultRenderLoop: false, creditContainer: $('credits'),
 });
 const scene = viewer.scene, globe = scene.globe, ell = Cesium.Ellipsoid.WGS84;
 scene.screenSpaceCameraController.enableInputs = false;
 globe.depthTestAgainstTerrain = true;
+scene.moon.show = false; // drawn as a dark disc in daylight
 // always daylight: the sky and haze follow the sun
 const noon = new Date(); noon.setUTCHours(11, 0, 0, 0);
 viewer.clock.currentTime = Cesium.JulianDate.fromDate(noon);
 viewer.clock.shouldAnimate = true;
 Cesium.createOsmBuildingsAsync().then(b => scene.primitives.add(b)).catch(() => {});
 const model = scene.primitives.add(await Cesium.Model.fromGltfAsync({url: 'Cesium_Air.glb', scale: 0.6}));
-model.readyEvent.addEventListener(() => model.activeAnimations.addAll({loop: Cesium.ModelAnimationLoop.REPEAT, multiplier: 3}));
+model.readyEvent.addEventListener(() => setEngine(engineOn));
 
 // ---------- local frame: three.js axes x = east, y = up, z = south, re-centred under the plane every frame ----------
 const G = new V3(), E = new V3(), N = new V3(), U = new V3(), B = new THREE.Matrix4(), Bold = new THREE.Matrix4(), R4 = new THREE.Matrix4();
@@ -130,7 +151,18 @@ const GEAR = 1.1, MASS = 1100, WING = 16.2, RHO = 1.225;
 const S = {pos: new V3(), vel: new V3(), q: new Q(), thr: 0, crashed: false, paused: true, ground: true, gam: 0};
 const ctl = {p: 0, r: 0, y: 0};
 const keys = {};
-let camMode = 0, invert = false, muted = false, airport = null, geoid = 0, loading = false;
+let camMode = 1, invert = false, muted = true, airport = null, geoid = 0, loading = false, engineOn = true;
+function setEngine(on) {
+  engineOn = on;
+  model.activeAnimations.removeAll(); // the propellers
+  if (on) model.activeAnimations.addAll({loop: Cesium.ModelAnimationLoop.REPEAT, multiplier: 3});
+}
+const CAMS = ['Cockpit', 'Achter', 'Vrij', 'Toren', 'Zijkant'];
+function setCam(m) {
+  camMode = m; $('camn').textContent = CAMS[m];
+  document.body.classList.toggle('cockpit', m === 0);
+  camReady = false; towerSet = false; viewer.camera.frustum.fov = Math.PI / 3;
+}
 
 async function start(ap) {
   airport = ap; loading = true; S.paused = true; S.crashed = false;
@@ -147,7 +179,8 @@ async function start(ap) {
   setFrame(P);
   S.pos.set(0, h + GEAR, 0); S.vel.set(0, 0, 0); S.thr = 0; S.gam = 0; lastGround = h;
   S.q.setFromAxisAngle(new V3(0, 1, 0), -h0);
-  camReady = false;
+  camReady = false; towerSet = false;
+  if (model.ready) setEngine(true); else engineOn = true;
   const t0 = performance.now();
   while (!globe.tilesLoaded && performance.now() - t0 < 12000) await new Promise(r => setTimeout(r, 200));
   loading = false;
@@ -157,8 +190,10 @@ async function start(ap) {
 addEventListener('keydown', e => {
   if (e.key.startsWith('Arrow') || e.key === ' ') e.preventDefault();
   keys[e.code] = true;
-  if (e.code === 'KeyC') { camMode = 1 - camMode; $('camn').textContent = camMode ? 'Cockpit' : 'Achter'; }
+  if (e.code === 'KeyC') setCam((camMode + 1) % CAMS.length);
+  if (/^Digit[1-5]$/.test(e.code)) setCam(+e.code[5] - 1);
   if (e.code === 'KeyI') invert = !invert;
+  if (e.code === 'KeyE' && !e.repeat) setEngine(!engineOn);
   if (e.code === 'KeyM') { muted = !muted; audio && audio.g.gain.setTargetAtTime(0, audio.ctx.currentTime, 0.05); }
   if (e.code === 'KeyP' && !S.crashed && !loading && $('overlay').style.display === 'none') S.paused = !S.paused;
   if (e.code === 'KeyR' && airport && !loading) start(airport);
@@ -167,13 +202,28 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => { keys[e.code] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 
+// free camera: drag to orbit, scroll to zoom
+let oy = 0, op = 0.25, od = 45, drag = null;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+viewer.canvas.addEventListener('pointerdown', e => { drag = {x: e.clientX, y: e.clientY}; });
+addEventListener('pointermove', e => {
+  if (!drag || camMode !== 2) return;
+  oy -= (e.clientX - drag.x) * 0.006; op = clamp(op + (e.clientY - drag.y) * 0.004, -0.15, 1.45);
+  drag = {x: e.clientX, y: e.clientY};
+});
+addEventListener('pointerup', () => { drag = null; });
+viewer.canvas.addEventListener('wheel', e => {
+  if (camMode !== 2) return;
+  e.preventDefault(); od = clamp(od * Math.exp(e.deltaY * 0.001), 12, 600);
+}, {passive: false});
+
 // ---------- engine sound ----------
 let audio = null;
 function startAudio() {
   if (audio) return;
   try {
     const ctx = new AudioContext(), o = ctx.createOscillator(), f = ctx.createBiquadFilter(), gn = ctx.createGain();
-    o.type = 'sawtooth'; f.type = 'lowpass'; f.frequency.value = 500; gn.gain.value = 0;
+    o.type = 'triangle'; f.type = 'lowpass'; f.frequency.value = 260; gn.gain.value = 0;
     o.connect(f).connect(gn).connect(ctx.destination); o.start();
     audio = {ctx, o, g: gn};
   } catch (err) { audio = null; }
@@ -237,7 +287,7 @@ function step(dt) {
     F.addScaledVector(tmp, qS * cl);
   }
   F.addScaledVector(right, -vr * MASS * 1.2 * air);
-  F.addScaledVector(fwd, S.thr * 3200 * (1 - Math.min(spd, 100) / 110));
+  F.addScaledVector(fwd, (engineOn ? S.thr : 0) * 3200 * (1 - Math.min(spd, 100) / 110));
   S.vel.addScaledVector(F, dt / MASS);
   S.pos.addScaledVector(S.vel, dt);
 
@@ -259,7 +309,7 @@ function step(dt) {
     eul.z = 0; eul.x = Math.min(0.2, Math.max(0, eul.x)); S.q.setFromEuler(eul);
     right.set(1, 0, 0).applyQuaternion(S.q);
     S.vel.addScaledVector(right, -S.vel.dot(right));             // tyres don't slide sideways
-    const hs = Math.hypot(S.vel.x, S.vel.z), brake = (keys.KeyB ? 5 : 0.3) * dt;
+    const hs = Math.hypot(S.vel.x, S.vel.z), brake = (keys.KeyB || (S.thr < 0.02 && hs < 2) ? 5 : 0.3) * dt; // idle and slow: parked
     if (hs > 0) { const f = Math.max(0, hs - brake) / hs; S.vel.x *= f; S.vel.z *= f; }
   }
 }
@@ -284,31 +334,55 @@ function recentre() {
 const mRot = new Cesium.Matrix3(), mPos = new Cesium.Cartesian3(), mMat = new Cesium.Matrix4();
 const MODEL_DROP = 0; // metres from the physics point down to the model's origin
 function placeModel() {
-  model.show = camMode === 0;
+  model.show = camMode !== 0;
   const f = w1.copy(fwd).applyMatrix4(B), u = w2.copy(up).applyMatrix4(B), l = tmp.copy(right).negate().applyMatrix4(B);
   Cesium.Matrix3.fromColumnMajorArray([f.x, f.y, f.z, l.x, l.y, l.z, u.x, u.y, u.z], mRot);
   toECEF(tmp.copy(S.pos).addScaledVector(up, -MODEL_DROP), w1);
   Cesium.Cartesian3.fromElements(w1.x, w1.y, w1.z, mPos);
   model.modelMatrix = Cesium.Matrix4.fromRotationTranslation(mRot, mPos, mMat);
 }
-const camE = new V3(), goal = new V3(), dir = new V3(), cup = new V3(), crt = new V3();
-let camReady = false;
+const camE = new V3(), goal = new V3(), dir = new V3(), cup = new V3(), crt = new V3(), towerE = new V3(), planeE = new V3(), hf = new V3(), hr = new V3();
+let camReady = false, towerSet = false;
+function keepAboveGround(v, margin) {
+  Cesium.Cartographic.fromCartesian(toC3(v), ell, carto);
+  const gh = globe.getHeight(carto);
+  if (gh !== undefined && carto.height < gh + margin) {
+    carto.height = gh + margin; const c = Cesium.Cartographic.toCartesian(carto, ell, c3); v.set(c.x, c.y, c.z);
+  }
+}
 function updateCamera(dt) {
   const cam = viewer.camera;
-  if (camMode === 1) {
+  toECEF(S.pos, planeE);
+  hf.set(fwd.x, 0, fwd.z).normalize(); hr.set(-hf.z, 0, hf.x); // level forward and right
+  cup.copy(U);
+  if (camMode === 0) {          // cockpit: pilot's eye, moves with the plane
     toECEF(tmp.copy(S.pos).addScaledVector(up, 1.4).addScaledVector(fwd, 2), camE);
-    dir.copy(fwd).applyMatrix4(B); cup.copy(up).applyMatrix4(B);
-  } else {
+    const a = 0.16; // look about 9° below the nose, so the horizon clears the panel in a climb
+    dir.copy(fwd).multiplyScalar(Math.cos(a)).addScaledVector(up, -Math.sin(a)).applyMatrix4(B);
+    cup.copy(up).multiplyScalar(Math.cos(a)).addScaledVector(fwd, Math.sin(a)).applyMatrix4(B);
+  } else if (camMode === 1) {   // chase: smooth, behind and above
     toECEF(tmp.copy(S.pos).addScaledVector(fwd, -28).add(w1.set(0, 7, 0)), goal);
     if (camReady) camE.lerp(goal, Math.min(1, dt * 4)); else camE.copy(goal);
-    camReady = true;
-    Cesium.Cartographic.fromCartesian(toC3(camE), ell, carto);
-    const gh = globe.getHeight(carto);
-    if (gh !== undefined && carto.height < gh + 2) {
-      carto.height = gh + 2; const c = Cesium.Cartographic.toCartesian(carto, ell, c3); camE.set(c.x, c.y, c.z);
-    }
+    camReady = true; keepAboveGround(camE, 2);
     toECEF(tmp.copy(S.pos).addScaledVector(fwd, 15), w1);
-    dir.copy(w1).sub(camE).normalize(); cup.copy(U);
+    dir.copy(w1).sub(camE).normalize();
+  } else if (camMode === 2) {   // free: orbit around the plane
+    tmp.copy(hf).negate().applyAxisAngle(w1.set(0, 1, 0), oy).multiplyScalar(Math.cos(op)).add(w1.set(0, Math.sin(op), 0));
+    toECEF(tmp.multiplyScalar(od).add(S.pos), camE);
+    keepAboveGround(camE, 2);
+    dir.copy(planeE).sub(camE).normalize();
+  } else if (camMode === 3) {   // tower: a fixed spot beside the route, zooming to follow the plane
+    if (!towerSet || towerE.distanceTo(planeE) > 3000) {
+      const x = S.pos.x + hf.x * 900 + hr.x * 150, z = S.pos.z + hf.z * 900 + hr.z * 150;
+      toECEF(w1.set(x, groundY(x, z) + 12, z), towerE); towerSet = true;
+    }
+    camE.copy(towerE); keepAboveGround(camE, 2);
+    dir.copy(planeE).sub(camE).normalize();
+    cam.frustum.fov = clamp(2 * Math.atan(30 / camE.distanceTo(planeE)), 0.04, Math.PI / 3);
+  } else {                      // side: flying in formation off the left wing, fixed to the plane
+    toECEF(tmp.copy(S.pos).addScaledVector(right, -26).addScaledVector(up, 4).addScaledVector(fwd, 6), camE);
+    toECEF(tmp.copy(S.pos).addScaledVector(fwd, -1), w1);
+    dir.copy(w1).sub(camE).normalize(); cup.copy(up).applyMatrix4(B);
   }
   crt.crossVectors(dir, cup).normalize(); cup.crossVectors(crt, dir).normalize();
   Cesium.Cartesian3.fromElements(camE.x, camE.y, camE.z, cam.position);
@@ -316,20 +390,176 @@ function updateCamera(dt) {
   Cesium.Cartesian3.fromElements(cup.x, cup.y, cup.z, cam.up);
   Cesium.Cartesian3.fromElements(crt.x, crt.y, crt.z, cam.right);
 }
+// ---------- glass cockpit: primary flight display and engine screen, drawn in 400×300 / 160×300 units ----------
+const DEG = 180 / Math.PI;
+function fit(c) {
+  const r = c.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2), w = Math.round(r.width * d), h = Math.round(r.height * d);
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  const g = c.getContext('2d'), s = h / 300; g.setTransform(s, 0, 0, s, 0, 0);
+  g.fillStyle = '#000'; g.fillRect(0, 0, w / s, 300); g.lineCap = 'round';
+  return [g, w / s];
+}
+function readout(g, x, y, w, text, pointLeft) {
+  g.fillStyle = '#000'; g.strokeStyle = '#fff'; g.lineWidth = 1.2;
+  g.beginPath(); g.rect(x, y - 13, w, 26);
+  pointLeft ? (g.moveTo(x, y - 6), g.lineTo(x - 7, y), g.lineTo(x, y + 6)) : (g.moveTo(x + w, y - 6), g.lineTo(x + w + 7, y), g.lineTo(x + w, y + 6));
+  g.fill(); g.stroke();
+  g.fillStyle = '#fff'; g.font = '700 16px Figtree, system-ui'; g.textAlign = 'center'; g.fillText(text, x + w / 2, y + 1);
+}
+function drawPFD(d) {
+  const [g, w] = fit($('pfd')), cx = w / 2, cy = 122, PPD = 5;
+  g.textBaseline = 'middle'; g.font = '600 11px Figtree, system-ui';
+  // horizon and pitch ladder
+  g.save(); g.beginPath(); g.rect(0, 0, w, 250); g.clip();
+  g.translate(cx, cy); g.rotate(d.bank); g.translate(0, d.pitch * PPD);
+  let gr = g.createLinearGradient(0, -260, 0, 0); gr.addColorStop(0, '#1a56c4'); gr.addColorStop(1, '#5d9ef0');
+  g.fillStyle = gr; g.fillRect(-w, -900, 2 * w, 900);
+  gr = g.createLinearGradient(0, 0, 0, 260); gr.addColorStop(0, '#8b5a2b'); gr.addColorStop(1, '#4a2e14');
+  g.fillStyle = gr; g.fillRect(-w, 0, 2 * w, 900);
+  g.strokeStyle = '#fff'; g.fillStyle = '#fff'; g.lineWidth = 1.5; g.textAlign = 'center';
+  g.beginPath(); g.moveTo(-w, 0); g.lineTo(w, 0); g.stroke();
+  for (let p = -90; p <= 90; p += 2.5) {
+    if (!p || Math.abs(p - d.pitch) > 21) continue;
+    const y = -p * PPD, L = p % 10 === 0 ? 34 : p % 5 === 0 ? 18 : 8;
+    g.beginPath(); g.moveTo(-L, y); g.lineTo(L, y); g.stroke();
+    if (p % 10 === 0) { g.fillText(Math.abs(p), -L - 12, y); g.fillText(Math.abs(p), L + 12, y); }
+  }
+  g.restore();
+  // bank scale (fixed) with a pointer that turns with the horizon
+  g.save(); g.translate(cx, cy); g.strokeStyle = '#fff'; g.fillStyle = '#fff'; g.lineWidth = 1.5;
+  g.beginPath(); g.arc(0, 0, 100, -Math.PI / 2 - 60 / DEG, -Math.PI / 2 + 60 / DEG); g.stroke();
+  for (const a of [-60, -45, -30, -20, -10, 10, 20, 30, 45, 60]) {
+    const r = a / DEG - Math.PI / 2, L = Math.abs(a) % 30 === 0 ? 12 : 7;
+    g.beginPath(); g.moveTo(Math.cos(r) * 100, Math.sin(r) * 100); g.lineTo(Math.cos(r) * (100 + L), Math.sin(r) * (100 + L)); g.stroke();
+  }
+  g.beginPath(); g.moveTo(0, -101); g.lineTo(-6, -111); g.lineTo(6, -111); g.fill();
+  g.rotate(d.bank); g.fillStyle = '#ffd23f';
+  g.beginPath(); g.moveTo(0, -99); g.lineTo(-7, -88); g.lineTo(7, -88); g.fill();
+  g.fillRect(-7 + clamp(d.slip, -1, 1) * 14, -85, 14, 4);
+  g.restore();
+  // aircraft symbol
+  g.fillStyle = '#ffd23f'; g.strokeStyle = '#000'; g.lineWidth = 1;
+  for (const sgn of [-1, 1]) {
+    g.beginPath(); g.moveTo(cx + sgn * 72, cy - 3); g.lineTo(cx + sgn * 28, cy - 3); g.lineTo(cx + sgn * 28, cy + 10);
+    g.lineTo(cx + sgn * 22, cy + 10); g.lineTo(cx + sgn * 22, cy + 3); g.lineTo(cx + sgn * 72, cy + 3); g.closePath(); g.fill(); g.stroke();
+  }
+  g.fillRect(cx - 3, cy - 3, 6, 6); g.strokeRect(cx - 3, cy - 3, 6, 6);
+  if (d.stall) {
+    g.fillStyle = '#e23b3b'; g.fillRect(cx - 38, 40, 76, 22);
+    g.fillStyle = '#fff'; g.font = '800 14px Figtree, system-ui'; g.textAlign = 'center'; g.fillText('STALL', cx, 52);
+  }
+  // airspeed tape, 3 units per knot, with the speed ranges of this plane
+  const KP = 3, sx = 6;
+  g.save(); g.beginPath(); g.rect(sx, cy - 110, 60, 220); g.clip();
+  g.fillStyle = 'rgba(38,42,50,.88)'; g.fillRect(sx, cy - 110, 60, 220);
+  for (const [a, b, col] of [[0, 50, '#e23b3b'], [50, 140, '#2fbf5b'], [140, 165, '#f2c230'], [165, 400, '#e23b3b']]) {
+    g.fillStyle = col; g.fillRect(sx + 54, cy - (b - d.kn) * KP, 6, (b - a) * KP);
+  }
+  g.strokeStyle = '#fff'; g.fillStyle = '#fff'; g.lineWidth = 1.2; g.textAlign = 'right'; g.font = '600 12px Figtree, system-ui';
+  for (let v = Math.floor((d.kn - 40) / 5) * 5; v <= d.kn + 40; v += 5) {
+    if (v < 0) continue;
+    const y = cy - (v - d.kn) * KP;
+    g.beginPath(); g.moveTo(sx + 44, y); g.lineTo(sx + 53, y); g.stroke();
+    if (v % 10 === 0) g.fillText(v, sx + 40, y);
+  }
+  g.restore();
+  readout(g, sx + 2, cy, 46, Math.round(d.kn), false);
+  // altitude tape, 0.22 units per foot, and the vertical speed scale beside it
+  const AP = 0.22, ax = w - 86;
+  g.save(); g.beginPath(); g.rect(ax, cy - 110, 60, 220); g.clip();
+  g.fillStyle = 'rgba(38,42,50,.88)'; g.fillRect(ax, cy - 110, 60, 220);
+  g.strokeStyle = '#fff'; g.fillStyle = '#fff'; g.textAlign = 'left';
+  for (let a = Math.floor((d.ft - 600) / 100) * 100; a <= d.ft + 600; a += 100) {
+    const y = cy - (a - d.ft) * AP;
+    g.beginPath(); g.moveTo(ax, y); g.lineTo(ax + (a % 500 === 0 ? 12 : 7), y); g.stroke();
+    if (a % 200 === 0) g.fillText(a, ax + 15, y);
+  }
+  g.restore();
+  readout(g, ax + 8, cy, 52, Math.round(d.ft / 10) * 10, true);
+  const vx = w - 22;
+  g.fillStyle = 'rgba(38,42,50,.88)'; g.fillRect(vx, cy - 100, 18, 200);
+  g.strokeStyle = '#fff'; g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = '600 10px Figtree, system-ui';
+  for (const v of [-2000, -1000, -500, 500, 1000, 2000]) {
+    const y = cy - v * 0.045;
+    g.beginPath(); g.moveTo(vx, y); g.lineTo(vx + 5, y); g.stroke();
+    if (Math.abs(v) >= 1000) g.fillText(Math.abs(v) / 1000, vx + 11, y);
+  }
+  g.strokeStyle = '#2fe0ff'; g.lineWidth = 2.5;
+  g.beginPath(); g.moveTo(vx + 18, cy); g.lineTo(vx + 2, cy - clamp(d.vs, -2200, 2200) * 0.045); g.stroke();
+  if (Math.abs(d.vs) >= 100) { g.fillStyle = '#2fe0ff'; g.fillText(Math.round(d.vs / 50) * 50, vx + 2, d.vs > 0 ? cy - 108 : cy + 108); }
+  // heading: compass card turning under a fixed lubber line
+  g.save(); g.beginPath(); g.rect(0, 248, w, 52); g.clip();
+  g.translate(cx, 352); g.fillStyle = 'rgba(38,42,50,.88)'; g.beginPath(); g.arc(0, 0, 100, 0, 2 * Math.PI); g.fill();
+  g.rotate(-d.hdg / DEG); g.strokeStyle = '#fff'; g.fillStyle = '#fff'; g.lineWidth = 1.2; g.font = '700 12px Figtree, system-ui';
+  for (let a = 0; a < 360; a += 5) {
+    g.save(); g.rotate(a / DEG);
+    g.beginPath(); g.moveTo(0, -100); g.lineTo(0, a % 10 ? -95 : -90); g.stroke();
+    if (a % 30 === 0) g.fillText({0: 'N', 90: 'E', 180: 'S', 270: 'W'}[a] || a / 10, 0, -80);
+    g.restore();
+  }
+  g.restore();
+  g.fillStyle = '#fff'; g.beginPath(); g.moveTo(cx, 253); g.lineTo(cx - 6, 245); g.lineTo(cx + 6, 245); g.fill();
+  g.fillStyle = '#000'; g.strokeStyle = '#fff'; g.lineWidth = 1.2; g.fillRect(cx - 24, 226, 48, 18); g.strokeRect(cx - 24, 226, 48, 18);
+  g.fillStyle = '#fff'; g.font = '700 13px Figtree, system-ui'; g.textAlign = 'center';
+  g.fillText(String(Math.round(d.hdg) % 360).padStart(3, '0') + '°', cx, 236);
+  g.font = '600 11px Figtree, system-ui'; g.textAlign = 'left'; g.fillText('TAS ' + Math.round(d.kn) + ' KT', 8, 288);
+  g.textAlign = 'right'; g.fillText('GS ' + Math.round(d.gs) + ' KT', w - 8, 288);
+}
+let rpm = 0;
+function drawEIS(d) {
+  const [g, w] = fit($('eis')), cx = w / 2;
+  g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillStyle = '#9aa3ad'; g.font = '700 11px Figtree, system-ui';
+  g.fillText('ENGINE', cx, 14);
+  // RPM dial: 0–2700 over 270°
+  const a0 = 135 / DEG, span = 270 / DEG, ang = v => a0 + span * v / 2700, R = 52, cy = 84;
+  g.lineWidth = 7;
+  for (const [a, b, col] of [[0, 2100, '#3a3f45'], [2100, 2600, '#2fbf5b'], [2600, 2700, '#e23b3b']]) {
+    g.strokeStyle = col; g.beginPath(); g.arc(cx, cy, R, ang(a), ang(b)); g.stroke();
+  }
+  g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.moveTo(cx, cy);
+  g.lineTo(cx + Math.cos(ang(d.rpm)) * (R - 4), cy + Math.sin(ang(d.rpm)) * (R - 4)); g.stroke();
+  g.fillStyle = '#fff'; g.font = '700 18px Figtree, system-ui'; g.fillText(Math.round(d.rpm / 10) * 10, cx, cy + 32);
+  g.fillStyle = '#9aa3ad'; g.font = '600 10px Figtree, system-ui'; g.fillText('RPM', cx, cy + 48);
+  // bars: throttle and fuel flow
+  const bar = (y, label, v, max, text) => {
+    g.fillStyle = '#9aa3ad'; g.textAlign = 'left'; g.font = '600 10px Figtree, system-ui'; g.fillText(label, 12, y);
+    g.textAlign = 'right'; g.fillStyle = '#fff'; g.font = '700 12px Figtree, system-ui'; g.fillText(text, w - 12, y);
+    g.fillStyle = '#3a3f45'; g.fillRect(12, y + 9, w - 24, 6);
+    g.fillStyle = '#2fbf5b'; g.fillRect(12, y + 9, (w - 24) * clamp(v / max, 0, 1), 6);
+  };
+  bar(166, 'GAS', d.thr, 1, Math.round(d.thr * 100) + '%');
+  bar(200, 'FFLOW GPH', d.ff, 14, d.ff.toFixed(1));
+  // warning lights
+  const lamp = (y, text, on, col) => {
+    g.fillStyle = on ? col : '#1d2126'; g.fillRect(12, y, w - 24, 20);
+    g.fillStyle = on ? '#000' : '#4b525a'; g.textAlign = 'center'; g.font = '800 11px Figtree, system-ui'; g.fillText(text, cx, y + 10);
+  };
+  lamp(226, 'MOTOR UIT', d.off, '#e23b3b');
+  lamp(251, 'REM', d.brake, '#f2c230');
+  lamp(276, 'OVERTREK', d.stall, '#e23b3b');
+}
+
 const pad = n => String(n).padStart(3, '0');
-function hud() {
+function hud(dt) {
   eul.setFromQuaternion(S.q);
-  $('spd').textContent = Math.round(S.vel.length() * 1.944) + ' kn';
-  $('alt').textContent = Math.round((S.pos.y - GEAR - geoid) * 3.281) + ' ft';
-  $('hdg').textContent = pad(Math.round(((-eul.y * 180 / Math.PI) % 360 + 360) % 360) % 360) + '°';
+  const kn = S.vel.length() * 1.944, ft = (S.pos.y - GEAR - geoid) * 3.281, hdg = ((-eul.y * DEG) % 360 + 360) % 360;
+  rpm += ((engineOn ? 650 + 1950 * S.thr : 0) - rpm) * Math.min(1, dt * (engineOn ? 2 : 0.8));
+  if (camMode === 0) {
+    drawPFD({pitch: eul.x * DEG, bank: eul.z, kn, ft, vs: S.vel.y * 196.85, hdg, gs: Math.hypot(S.vel.x, S.vel.z) * 1.944,
+      slip: S.vel.dot(right) / Math.max(S.vel.length(), 1) * 4, stall: stalled});
+    drawEIS({rpm, thr: S.thr, ff: engineOn ? 1.5 + 11 * S.thr ** 1.3 : 0, brake: !!keys.KeyB && S.ground, stall: stalled, off: !engineOn});
+  }
+  $('spd').textContent = Math.round(kn) + ' kn';
+  $('alt').textContent = Math.round(ft) + ' ft';
+  $('hdg').textContent = pad(Math.round(hdg) % 360) + '°';
   $('vs').textContent = Math.round(S.vel.y * 196.85 / 10) * 10 + ' ft/min';
-  $('thr').textContent = Math.round(S.thr * 100) + '%';
+  $('thr').textContent = engineOn ? Math.round(S.thr * 100) + '%' : 'Motor uit';
   $('gasbar').style.width = S.thr * 100 + '%';
   $('warn').style.display = stalled ? 'block' : 'none';
   if (audio) {
     const t = audio.ctx.currentTime;
-    audio.o.frequency.setTargetAtTime(55 + S.thr * 95, t, 0.1);
-    audio.g.gain.setTargetAtTime(muted || S.paused ? 0 : 0.04 + S.thr * 0.07, t, 0.1);
+    audio.o.frequency.setTargetAtTime(30 + rpm / 2600 * 90, t, 0.1);
+    audio.g.gain.setTargetAtTime(muted || S.paused || rpm < 60 ? 0 : 0.015 + rpm / 2600 * 0.04, t, 0.1);
   }
 }
 let last = performance.now();
@@ -338,7 +568,7 @@ function frame(now) {
   if (airport) {
     if (!S.paused) { for (let i = 0; i < 3 && !S.crashed; i++) step(dt / 3); recentre(); }
     fwd.set(0, 0, -1).applyQuaternion(S.q); up.set(0, 1, 0).applyQuaternion(S.q); right.set(1, 0, 0).applyQuaternion(S.q);
-    placeModel(); updateCamera(S.paused ? 1 : dt); hud();
+    placeModel(); updateCamera(S.paused ? 1 : dt); hud(dt);
   }
   viewer.resize(); viewer.render();
   requestAnimationFrame(frame);
