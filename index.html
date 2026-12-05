@@ -132,11 +132,27 @@ viewer.clock.shouldAnimate = true;
 // Until it loads you get the aerial photos with simple OSM buildings. The demo key is shared by everyone and often over
 // Google's per-minute limit (error 429), so it tries again every minute, ten times.
 let photo = null, osm = null, photoTries = 0, groundOff = 0, offGoal = 0, photoGen = 0;
+const CLOUD_NOISE = `float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float noise(vec3 x) {
+  vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+float cloudCell(vec2 xy) { // where the clouds are: soft cells, irregular, with clearer and busier regions
+  vec2 wp = xy + 700.0 * vec2(noise(vec3(xy / 2600.0, 1.3)), noise(vec3(xy / 2600.0, 7.9)));
+  vec3 q = vec3(wp / 3000.0, 0.37);
+  return noise(q) * 0.55 + noise(q * 2.13 + 5.3) * 0.3 + noise(q * 0.21 + 1.7) * 0.15;
+}
+`;
 async function tryPhoto() {
   try {
     const t = await Cesium.createGooglePhotorealistic3DTileset();
     // the photos have daylight baked in: full colour by day, warmer and darker around sunset, dim at night
-    t.customShader = new Cesium.CustomShader({fragmentShaderText: `float hash13(vec3 q) { q = fract(q * 0.1031); q += dot(q, q.zyx + 31.32); return fract((q.x + q.y) * q.z); }
+    const U = (type, value) => ({type, value});
+    t.customShader = new Cesium.CustomShader({uniforms: {u_anchor: U(Cesium.UniformType.VEC3, new Cesium.Cartesian3()), u_east: U(Cesium.UniformType.VEC3, new Cesium.Cartesian3()),
+      u_north: U(Cesium.UniformType.VEC3, new Cesium.Cartesian3()), u_wind: U(Cesium.UniformType.VEC2, new Cesium.Cartesian2()),
+      u_cover: U(Cesium.UniformType.FLOAT, 0), u_base: U(Cesium.UniformType.FLOAT, 1000)},
+      fragmentShaderText: CLOUD_NOISE + `float hash13(vec3 q) { q = fract(q * 0.1031); q += dot(q, q.zyx + 31.32); return fract((q.x + q.y) * q.z); }
     void fragmentMain(FragmentInput fsInput, inout czm_modelMaterial material) {
       vec3 p = fsInput.attributes.positionWC, base = material.diffuse;
       float y = dot(czm_sunDirectionWC, normalize(p)); // sine of the sun's height
@@ -147,6 +163,13 @@ async function tryPhoto() {
       float hp = length(p) - inversesqrt(dot(u * u, inv * inv)), hc = length(c) - inversesqrt(dot(v * v, inv * inv)), H = 1600.0;
       float avg = abs(hc - hp) > 1.0 ? H * (exp(-hp / H) - exp(-hc / H)) / (hc - hp) : exp(-hp / H);
       float f = 1.0 - exp(-5.5e-5 * length(fsInput.attributes.positionEC) * avg);
+      // the shadows of the clouds: follow the sunlight up from here to the cloud layer
+      if (u_cover > 0.0 && y > 0.0) {
+        vec3 rel = p - u_anchor, sl = vec3(dot(czm_sunDirectionWC, u_east), dot(czm_sunDirectionWC, u_north), y);
+        vec2 xy = vec2(dot(rel, u_east), dot(rel, u_north)) + u_wind + sl.xy / max(sl.z, 0.12) * max(u_base + 350.0 - hp, 0.0);
+        float c = smoothstep(1.0 - u_cover, 1.0 - u_cover + 0.3, cloudCell(xy));
+        material.diffuse *= 1.0 - 0.6 * smoothstep(0.2, 0.7, c) * smoothstep(0.02, 0.15, y);
+      }
       vec3 haze = mix(vec3(0.002, 0.0025, 0.004), mix(vec3(0.52, 0.36, 0.25), vec3(0.60, 0.67, 0.78), warm), clamp(0.25 + 5.0 * y, 0.0, 1.0));
       material.diffuse = mix(material.diffuse, haze, f);
       // at night the towns light up: streets and squares (grey, not green or red) get orange street lamps
@@ -330,19 +353,10 @@ uniform float u_hc, u_base, u_top, u_cover;
 uniform vec2 u_wind;
 in vec2 v_textureCoordinates;
 const float R = 6371000.0;
-float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-float noise(vec3 x) {
-  vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
-             mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
-}
-float dens(vec3 p, bool detail, float t) { // 0 = clear air, 1 = the thick of a cloud
+${CLOUD_NOISE}float dens(vec3 p, bool detail, float t) { // 0 = clear air, 1 = the thick of a cloud
   float hf = (p.z - u_base) / (u_top - u_base);
   if (hf < 0.0 || hf > 1.0) return 0.0;
-  vec2 wp = p.xy + 700.0 * vec2(noise(vec3(p.xy / 2600.0, 1.3)), noise(vec3(p.xy / 2600.0, 7.9))); // irregular, not round
-  vec3 q = vec3(wp / 3000.0, 0.37);
-  float cell = noise(q) * 0.55 + noise(q * 2.13 + 5.3) * 0.3 + noise(q * 0.21 + 1.7) * 0.15; // cells, and clearer or busier regions
-  float c = smoothstep(1.0 - u_cover, 1.0 - u_cover + 0.3, cell); // how much cloud stands above this spot
+  float c = smoothstep(1.0 - u_cover, 1.0 - u_cover + 0.3, cloudCell(p.xy)); // how much cloud stands above this spot
   if (c < 0.02) return 0.0;
   float d = c * smoothstep(0.0, 0.06, hf) * (1.0 - smoothstep(c * 0.5, c, hf)); // a flat base and a round top: big cells grow tall
   if (!detail || d <= 0.0) return d;
@@ -421,6 +435,13 @@ function anchorClouds(lon, lat, ground) { // the clouds hang over the land, not 
   cloudBase = ground;
 }
 anchorClouds(4.5, 50.9, 80);
+function shadowUniforms(now) {
+  Cesium.Cartesian2.fromElements(now * 0.006, now * 0.002, cWind);
+  if (!photo) return;
+  const cs = photo.customShader, cov = [0, 0.52, 0.74][weather];
+  cs.setUniform('u_anchor', cloudAnchor); cs.setUniform('u_east', cE); cs.setUniform('u_north', cN); cs.setUniform('u_wind', cWind);
+  cs.setUniform('u_cover', cov); cs.setUniform('u_base', cloudBase + (weather === 2 ? 900 : 1200));
+}
 const cloudFX = scene.postProcessStages.add(new Cesium.PostProcessStageComposite({inputPreviousStageTexture: false, stages: [
   new Cesium.PostProcessStage({name: 'bbClouds', fragmentShader: CLOUD_FS, textureScale: 0.5, uniforms: { // half size: four times less work
     u_rel: () => { const c = viewer.camera.positionWC; Cesium.Cartesian3.subtract(c, cloudAnchor, cRel);
@@ -431,7 +452,7 @@ const cloudFX = scene.postProcessStages.add(new Cesium.PostProcessStageComposite
     u_base: () => cloudBase + (weather === 2 ? 900 : 1200),
     u_top: () => cloudBase + (weather === 2 ? 2500 : 2400),
     u_cover: () => [0, 0.52, 0.74][weather],
-    u_wind: () => Cesium.Cartesian2.fromElements(performance.now() * 0.006, performance.now() * 0.002, cWind), // a light breeze
+    u_wind: () => cWind, // a light breeze, set in shadowUniforms
   }}),
   new Cesium.PostProcessStage({name: 'bbCloudMix', uniforms: {cloudTexture: 'bbClouds'}, fragmentShader: `
 uniform sampler2D colorTexture;
@@ -1237,7 +1258,7 @@ function frame(now) {
     sampleGround(now); groundOff += S.ground ? clamp(offGoal - groundOff, -dt, dt) : offGoal - groundOff; // no jumps while rolling
     if (!S.paused) { for (let i = 0; i < 3 && !S.crashed; i++) step(dt / 3); recentre(); }
     fwd.set(0, 0, -1).applyQuaternion(S.q); up.set(0, 1, 0).applyQuaternion(S.q); right.set(1, 0, 0).applyQuaternion(S.q);
-    placeModel(); updateLights(now); updateRunways(now); updateCamera(S.paused ? 1 : dt); hud(dt);
+    placeModel(); updateLights(now); updateRunways(now); shadowUniforms(now); updateCamera(S.paused ? 1 : dt); hud(dt);
   }
   viewer.resize(); viewer.render();
   requestAnimationFrame(frame);
