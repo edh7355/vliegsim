@@ -5,6 +5,7 @@
 'use strict';
 const T = THREE, V = (x, y, z) => new T.Vector3(x, y, z);
 const RED = '#e8322b', AMBER = '#f2b400';
+const SUN_AT = V(0.36, -0.4, -0.4); // where the sun's shadow box is centred, unless a builder says otherwise
 
 // ---------- small helpers ----------
 const mats = new Map();
@@ -19,6 +20,7 @@ function grainTex() {
   return grain;
 }
 let envNow = 0.5; // how strongly the soft room reflections light the cockpit: less at dusk and night
+const keep = (key, m) => { m.envMapIntensity = envNow; mats.set(key, m); return m; }; // a material of its own that still dims at night
 function mat(hex, rough = 0.8, metal = 0.05, bump = false) {
   const key = [hex, rough, metal, bump].join();
   if (!mats.has(key)) {
@@ -111,16 +113,25 @@ class Layer {
       const t = this.tex[k] = new T.CanvasTexture(screens[k]);
       t.encoding = T.sRGBEncoding; t.anisotropy = r.capabilities.getMaxAnisotropy();
     }
-    this.ray = new T.Raycaster(); this.cp = null;
+    this.ray = new T.Raycaster(); this.cp = null; this.built = new Map();
   }
+  // type: a builder name, with an optional variant after a colon, e.g. 'kingair' or 'cabin:a320'. Built once, then kept.
   use(type) {
     if (this.cp && this.cp.type === type) return this.cp;
     if (this.cp) this.scene.remove(this.cp.group);
-    const cp = this.cp = BUILDERS[type](this.tex); cp.type = type;
-    cp.group.traverse(o => { if (o.isMesh && !o.userData.lit) { o.castShadow = true; o.receiveShadow = true; } });
-    this.scene.add(cp.group);
+    let cp = this.built.get(type);
+    if (!cp) {
+      const [b, variant] = type.split(':');
+      cp = BUILDERS[b](this.tex, variant); cp.type = type; this.built.set(type, cp);
+      cp.group.traverse(o => { if (o.isMesh && !o.userData.lit) { o.castShadow = true; o.receiveShadow = true; } });
+    }
+    this.cp = cp; this.scene.add(cp.group);
+    // the sun's shadow box sits around the part of the cockpit or cabin that is in view
+    const sc = this.sun.shadow.camera, s = cp.shadow || 1.7;
+    if (sc.right !== s) { Object.assign(sc, {left: -s, right: s, top: s, bottom: -s}); sc.updateProjectionMatrix(); }
     return cp;
   }
+  press(id) { if (this.cp && this.cp.press) this.cp.press(id); }
   // v: head {yaw, pitch}, vfov (rad), sun and sky up in body axes, plus whatever the cockpit moves
   render(v) {
     const r = this.renderer, c = r.domElement, dpr = Math.min(devicePixelRatio, 2);
@@ -130,7 +141,7 @@ class Layer {
     cam.aspect = c.clientWidth / Math.max(1, c.clientHeight); cam.fov = v.vfov * 180 / Math.PI; cam.updateProjectionMatrix();
     cam.quaternion.setFromEuler(new T.Euler(v.pitch, v.yaw, 0, 'YXZ'));
     this.hemi.position.copy(v.skyUp);
-    this.sun.target.position.set(0.36, -0.4, -0.4);
+    this.sun.target.position.copy(this.cp.sunAt || SUN_AT);
     this.sun.position.copy(v.sun).multiplyScalar(4).add(this.sun.target.position);
     // daylight fades as the sun sets, so at dusk and night the panel lights matter
     const elev = v.sun.dot(v.skyUp), day = Math.min(1, Math.max(0, (elev + 0.08) / 0.2));
@@ -423,6 +434,235 @@ function kingAir(tex) {
   };
 }
 
-const BUILDERS = {kingair: kingAir};
+// ---------- passenger cabins: one builder, with each type's real cabin width and seat layout ----------
+// Origin: the eye of a passenger in the left window seat. Neutral colours: no airline.
+// w, ch: cabin width and height (m); eyeH: eye above the floor; layout: seats per block; pitch: row spacing;
+// rows: first and last row built (0 = the passenger's); win: window width and height; bins: 0 none, 1 sides, 2 sides and middle.
+const CABINS = {
+  kingair: {w: 1.37, ch: 1.45, eyeH: 1.12, layout: [1, 1], seatW: 0.56, aisle: 0.25, pitch: 1.0, rows: [-3, 2], win: [0.32, 0.27], winPitch: 1.0, winY: -0.02, bins: 0, ife: false, leather: true},
+  a220: {w: 3.28, ch: 2.13, eyeH: 1.15, layout: [2, 3], seatW: 0.47, aisle: 0.5, pitch: 0.79, rows: [-10, 8], win: [0.28, 0.42], winPitch: 0.53, winY: -0.02, bins: 1, ife: true},
+  a320: {w: 3.7, ch: 2.15, eyeH: 1.15, layout: [3, 3], seatW: 0.46, aisle: 0.5, pitch: 0.79, rows: [-10, 8], win: [0.24, 0.33], winPitch: 0.53, winY: -0.02, bins: 1, ife: true},
+  a350: {w: 5.61, ch: 2.45, eyeH: 1.15, layout: [3, 3, 3], seatW: 0.46, aisle: 0.5, pitch: 0.81, rows: [-10, 8], win: [0.28, 0.46], winPitch: 0.53, winY: 0, bins: 2, ife: true},
+  a380: {w: 6.5, ch: 2.55, eyeH: 1.15, layout: [3, 4, 3], seatW: 0.47, aisle: 0.5, pitch: 0.81, rows: [-10, 8], win: [0.26, 0.38], winPitch: 0.53, winY: 0, bins: 2, ife: true},
+};
+function noiseTex(base, draw, rep) { // small tiling canvas texture for fabric and carpet
+  const t = canvasTex(128, 128, (g, w, h) => { g.fillStyle = base; g.fillRect(0, 0, w, h); draw(g, w, h); });
+  t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(rep, rep); return t;
+}
+const fabricTex = noiseTex.bind(null, '#e4e4e4', (g, w, h) => { // woven threads with a soft fleck
+  for (let y = 0; y < h; y += 2) { g.fillStyle = `rgba(255,255,255,${0.1 + Math.random() * 0.1})`; g.fillRect(0, y, w, 1); }
+  for (let x = 0; x < w; x += 2) { g.fillStyle = `rgba(0,0,0,${0.06 + Math.random() * 0.06})`; g.fillRect(x, 0, 1, h); }
+  for (let i = 0; i < 400; i++) { g.fillStyle = `rgba(255,255,255,${Math.random() * 0.25})`; g.fillRect(Math.random() * w, Math.random() * h, 1, 1); }
+});
+const carpetTex = noiseTex.bind(null, '#d8d8d8', (g, w, h) => { // short pile with a small repeating dot
+  for (let i = 0; i < 3000; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * 0.18})`; g.fillRect(Math.random() * w, Math.random() * h, 1, 1); }
+  g.fillStyle = 'rgba(255,255,255,.35)'; for (let x = 16; x < w; x += 32) for (let y = 16; y < h; y += 32) g.fillRect(x - 2, y - 2, 4, 4);
+});
+
+function cabin(tex, variant) {
+  const P = CABINS[variant] || CABINS.a320, G = new T.Group(), pickable = [];
+  const y0 = -P.eyeH, sw = P.seatW, hw = P.w / 2;
+  // seat centres across the cabin; the passenger's own seat (the left window seat) is at x = 0
+  const xs = []; let x = 0;
+  P.layout.forEach((n, b) => { for (let i = 0; i < n; i++) { xs.push({x, b, last: i === n - 1}); x += sw; } x += P.aisle; });
+  const cx = (x - P.aisle) / 2 - sw / 2; // the centreline
+  const aisles = []; for (let b = 0; b < P.layout.length - 1; b++) { const s = xs.filter(q => q.b === b).pop(); aisles.push(s.x + sw / 2 + P.aisle / 2); }
+  const rows = []; for (let r = P.rows[0]; r <= P.rows[1]; r++) rows.push(r * P.pitch);
+  const zF = rows[0] - 0.7, zB = rows[rows.length - 1] + 0.75, L = zB - zF, zc = (zF + zB) / 2;
+
+  const wallM = mat('#ebe9e4', 0.55, 0), dadoM = mat('#d3cfc8', 0.75, 0, true), binM = mat('#f0efeb', 0.42, 0);
+  const seamM = mat('#9f9c96', 0.6), ceilM = mat('#f3f2ef', 0.7), psuM = mat('#dddbd6', 0.5), darkM = mat('#2a2b2d', 0.5);
+  const fabric = (key, hex, rough) => keep(key, new T.MeshStandardMaterial({color: new T.Color(hex).convertSRGBToLinear(), map: fabricTex(3), roughness: rough}));
+  const seatM = P.leather ? mat('#7d5c40', 0.6, 0, true) : fabric('cab-seat', '#2c3a56', 0.95);
+  const headM = P.leather ? mat('#6f5139', 0.6, 0, true) : fabric('cab-head', '#e6e3dc', 0.95);
+  const curtainM = fabric('cab-curtain', '#33405e', 0.95);
+  const shellM = mat('#9ba1a8', 0.4, 0.05), trayM = mat('#c4c8cc', 0.45), armM = mat('#6d7279', 0.5, 0.1), legM = mat('#8f959c', 0.35, 0.7);
+  const carpetM = keep('cab-carpet', new T.MeshStandardMaterial({color: new T.Color('#3b404c').convertSRGBToLinear(), map: carpetTex(10), roughness: 1}));
+
+  box(G, P.w + 0.1, 0.02, L, carpetM, cx, y0 - 0.01, zc);
+  // ---- one side wall (left), later mirrored for the right: x here is measured from the centreline ----
+  const side = new T.Group(); side.position.x = cx; G.add(side);
+  const th = 0.12, dadoH = P.bins ? 0.6 : 0.45, panelH = P.bins ? 1.0 : 0.75; // the window panel leans in at the top
+  box(side, 0.04, dadoH, L, dadoM, -hw - 0.02, y0 + dadoH / 2, zc);
+  const pg = new T.Group(); pg.position.set(-hw, y0 + dadoH, 0); pg.rotation.z = -th; side.add(pg);
+  const pl = new T.Group(); pl.rotation.y = -Math.PI / 2; pg.add(pl); // in here: u = z, v = up the panel, depth = outwards
+  const [ww, wh] = P.win, wv = (P.winY - y0 - dadoH) / Math.cos(th), rr = Math.min(ww, wh) * 0.45;
+  const wins = [];
+  for (let k = Math.ceil((zF + 0.5 + 0.28) / P.winPitch); -0.28 + k * P.winPitch < zB - 0.5; k++) wins.push(-0.28 + k * P.winPitch);
+  const winPath = (p, u, v, w, h, r) => roundedPath(p, [[u - w / 2, v - h / 2], [u + w / 2, v - h / 2], [u + w / 2, v + h / 2], [u - w / 2, v + h / 2]], r);
+  const panel = new T.Shape([new T.Vector2(zF, 0), new T.Vector2(zB, 0), new T.Vector2(zB, panelH), new T.Vector2(zF, panelH)]);
+  for (const u of wins) panel.holes.push(winPath(new T.Path(), u, wv, ww, wh, rr));
+  add(pl, new T.ExtrudeGeometry(panel, {depth: 0.1, bevelEnabled: false, curveSegments: 8}), wallM); // deep window wells
+  // a raised frame around each window, and the window shades: most open, some half or fully down
+  const ring = winPath(new T.Shape(), 0, 0, ww + 0.08, wh + 0.08, rr + 0.04); ring.holes.push(winPath(new T.Path(), 0, 0, ww, wh, rr));
+  const rings = new T.InstancedMesh(new T.ExtrudeGeometry(ring, {depth: 0.012, bevelEnabled: true, bevelSize: 0.005, bevelThickness: 0.005, bevelSegments: 2, curveSegments: 8}), mat('#f5f4f1', 0.35), wins.length);
+  wins.forEach((u, i) => rings.setMatrixAt(i, new T.Matrix4().makeTranslation(u, wv, -0.02)));
+  pl.add(rings);
+  const shadeG = new T.PlaneGeometry(ww * 0.98, 1).translate(0, -0.5, 0).rotateY(Math.PI); // hangs from its top edge, faces the cabin
+  const shades = new T.InstancedMesh(shadeG, mat('#e9e8e3', 0.6), wins.length); pl.add(shades);
+  const own = [wins.findIndex(u => Math.abs(u + 0.28) < 0.01), wins.findIndex(u => Math.abs(u + 0.28 - P.winPitch) < 0.01)].filter(i => i >= 0);
+  const shadeF = wins.map((u, i) => own.includes(i) ? 0 : [0, 0, 0.4, 0, 1, 0, 0, 0.7, 0, 0.2, 0, 0][i % 12]), shadeT = shadeF.slice();
+  const placeShade = i => { shades.setMatrixAt(i, new T.Matrix4().compose(V(wins[i], wv + wh / 2, 0.06), new T.Quaternion(), V(1, Math.max(0.001, shadeF[i] * wh), 1))); shades.instanceMatrix.needsUpdate = true; };
+  wins.forEach((u, i) => placeShade(i));
+  for (const i of own) hitBox(pl, pickable, ww + 0.08, wh + 0.08, 0.08, wins[i], wv, -0.02, 'shade:' + i, 'Raamluik (klik: open of dicht)');
+
+  // overhead bins with their door seams, the service panel under them, and the ceiling
+  const coveM = new T.MeshBasicMaterial({color: '#fff1d8', toneMapped: false}), signs = [], reading = [];
+  let ownLamp = null;
+  const ceilY = y0 + P.ch;
+  if (P.bins) {
+    const yb = y0 + dadoH + panelH * Math.cos(th) + 0.04, xt = -hw + panelH * Math.sin(th), bd = 0.56;
+    rbox(side, bd, 0.42, L, 0.04, binM, xt + bd / 2 - 0.01, yb + 0.21, zc);
+    for (let z = zF + 0.8; z < zB; z += 1.6) {
+      box(side, 0.004, 0.38, 0.006, seamM, xt + bd - 0.008, yb + 0.21, z);
+      box(side, 0.008, 0.025, 0.1, darkM, xt + bd - 0.008, yb + 0.37, z + 0.8);
+    }
+    box(side, bd - 0.04, 0.014, L, psuM, xt + bd / 2, yb - 0.006, zc);
+    box(side, 0.09, 0.06, L, wallM, xt + 0.025, yb - 0.03, zc);                            // closes the gap between the window panel and the bin
+    box(side, 0.014, 0.012, L, coveM, xt + 0.078, yb - 0.012, zc).userData.lit = true;     // wash light over the windows
+    box(side, 0.02, 0.012, L, coveM, xt + bd - 0.04, yb + 0.43, zc).userData.lit = true;   // cove light on top of the bins
+    beam(side, V(xt + bd - 0.02, yb + 0.42, zc), V(-hw + bd + 0.3, ceilY, zc), 0.025, L, ceilM);
+    // reading lights and the seatbelt sign, one set per row of the left block
+    const left = xs.filter(q => q.b === 0);
+    for (const z of rows) {
+      for (const q of left) reading.push(V(q.x - cx, yb - 0.014, z - 0.4));
+      signs.push(V(left[Math.floor(left.length / 2)].x - cx, yb - 0.014, z - 0.6));
+    }
+  } else { // small cabin: the wall curves straight into the ceiling
+    const yt = y0 + dadoH + panelH * Math.cos(th), xt = -hw + panelH * Math.sin(th);
+    beam(side, V(xt, yt, zc), V(-hw + 0.32, ceilY, zc), 0.03, L, wallM);
+    box(side, 0.014, 0.012, L, coveM, -hw + 0.32, ceilY - 0.02, zc).userData.lit = true;
+    for (const z of rows) reading.push(V(-hw + 0.3, ceilY - 0.03, z - 0.2));
+  }
+  const ceilW = P.bins ? P.w - 2 * (P.bins ? 0.86 : 0.3) : P.w - 0.6;
+  box(G, ceilW, 0.03, L, ceilM, cx, ceilY, zc);
+  // middle bins on wide bodies, over the middle block of seats
+  if (P.bins === 2) {
+    const mid = xs.filter(q => q.b === 1), x0 = mid[0].x - sw / 2 + 0.05, x1 = mid[mid.length - 1].x + sw / 2 - 0.05;
+    const yb = y0 + 1.72;
+    rbox(G, x1 - x0, 0.46, L, 0.04, binM, (x0 + x1) / 2, yb + 0.23, zc);
+    box(G, x1 - x0 - 0.04, 0.014, L, psuM, (x0 + x1) / 2, yb - 0.006, zc);
+    for (const s of [-1, 1]) for (let z = zF + 0.8; z < zB; z += 1.6) box(G, 0.004, 0.4, 0.006, seamM, (x0 + x1) / 2 + s * (x1 - x0) / 2, yb + 0.23, z);
+    box(G, x1 - x0 - 0.3, 0.01, L, coveM, (x0 + x1) / 2, yb + 0.47, zc).userData.lit = true;
+  }
+  // the right wall is the left one mirrored
+  const sideR = side.clone(); sideR.scale.x = -1; G.add(sideR);
+
+  // reading lights (the passenger's own can be switched) and seatbelt signs
+  const lampG = new T.CylinderGeometry(0.022, 0.022, 0.006, 16);
+  const lamps = new T.InstancedMesh(lampG, mat('#bdbbb6', 0.3, 0.3), reading.length);
+  reading.forEach((p, i) => lamps.setMatrixAt(i, new T.Matrix4().makeTranslation(p.x, p.y, p.z))); side.add(lamps); sideR.add(lamps.clone());
+  const mine = reading.findIndex(p => Math.abs(p.x - (0 - cx)) < 0.01 && Math.abs(p.z + 0.4) < 0.01 || (!P.bins && Math.abs(p.z + 0.2) < 0.01));
+  const lampOnM = new T.MeshBasicMaterial({color: '#fff3dc', toneMapped: false});
+  if (mine >= 0) {
+    const p = reading[mine]; ownLamp = add(side, lampG, lampOnM, p.x, p.y - 0.001, p.z); ownLamp.visible = false;
+    hitBox(side, pickable, 0.08, 0.05, 0.08, p.x, p.y, p.z, 'read', 'Leeslampje');
+  }
+  const spot = new T.SpotLight(0xfff0d6, 0, 2.2, 0.45, 0.6, 2);
+  if (mine >= 0) { const p = reading[mine]; spot.position.set(p.x + cx, p.y - 0.02, p.z); spot.target.position.set(0, y0 + 0.5, -0.25); G.add(spot, spot.target); }
+  const signTex = canvasTex(128, 64, (g, w, h) => { // fasten seatbelt sign: a buckled belt
+    g.fillStyle = '#1b1c1e'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#f4f1e8'; g.lineWidth = 7; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(24, 22); g.quadraticCurveTo(40, 46, 56, 34); g.moveTo(104, 22); g.quadraticCurveTo(88, 46, 72, 34); g.stroke();
+    g.strokeRect(54, 26, 20, 16);
+  });
+  const signM = new T.MeshStandardMaterial({map: signTex, emissive: 0xffffff, emissiveMap: signTex, emissiveIntensity: 0, roughness: 0.5});
+  if (signs.length) {
+    const sg = new T.PlaneGeometry(0.11, 0.055).rotateX(Math.PI / 2);
+    const si = new T.InstancedMesh(sg, signM, signs.length); signs.forEach((p, i) => si.setMatrixAt(i, new T.Matrix4().makeTranslation(p.x, p.y - 0.001, p.z)));
+    side.add(si); sideR.add(si.clone()); // shortcut: the clone in the mirrored side shares the material, so both light together
+  }
+
+  // ---- seats, all instanced: cushion, backrest with headrest cover, the hard back with tray table and screen, armrests, legs ----
+  const seats = []; for (const z of rows) for (const q of xs) seats.push({x: q.x, z, last: q.last});
+  const inst = (geo, m, list, fn) => { const im = new T.InstancedMesh(geo, m, list.length); list.forEach((p, i) => im.setMatrixAt(i, fn(p))); G.add(im); return im; };
+  const tilt = new T.Matrix4().makeRotationX(0.15), tmpM = new T.Matrix4();
+  const at = (dx, dy, dz) => p => new T.Matrix4().makeTranslation(p.x + dx, y0 + dy, p.z + dz);
+  const back = (dx, dy, dz) => p => new T.Matrix4().makeTranslation(p.x, y0 + 0.78, p.z + 0.16).multiply(tilt).multiply(tmpM.makeTranslation(dx, dy, dz));
+  const rb = (w, h, d, r) => new T.RoundedBoxGeometry(w, h, d, 3, r);
+  inst(rb(sw - 0.06, 0.12, 0.48, 0.04), seatM, seats, at(0, 0.37, -0.12));
+  inst(rb(sw - 0.05, 0.62, 0.11, 0.045), seatM, seats, back(0, 0, 0));
+  inst(rb(sw - 0.1, 0.2, 0.115, 0.04), headM, seats, back(0, 0.22, 0.012));
+  inst(rb(sw - 0.04, 0.64, 0.035, 0.015), shellM, seats, back(0, 0, 0.068));
+  inst(rb(sw - 0.14, 0.27, 0.014, 0.005), trayM, seats, back(0, -0.08, 0.09));
+  if (P.ife) {
+    const ife = canvasTex(512, 320);
+    seats.ife = ife;
+    inst(new T.PlaneGeometry(0.19, 0.12), new T.MeshBasicMaterial({map: ife, toneMapped: false}), seats, back(0, 0.17, 0.0885)).userData.lit = true; // just in front of its bezel
+    inst(rb(0.21, 0.14, 0.008, 0.003), darkM, seats, back(0, 0.17, 0.083));
+  }
+  const arms = []; for (const s of seats) { arms.push({x: s.x - sw / 2, z: s.z}); if (s.last) arms.push({x: s.x + sw / 2, z: s.z}); }
+  inst(rb(0.05, 0.05, 0.44, 0.02), armM, arms, at(0, 0.64, -0.08));
+  inst(new T.BoxGeometry(sw - 0.1, 0.035, 0.035), legM, seats, at(0, 0.2, -0.26));
+  inst(new T.BoxGeometry(sw - 0.1, 0.035, 0.035), legM, seats, at(0, 0.2, 0.1));
+  inst(new T.BoxGeometry(0.03, 0.34, 0.03), legM, seats, at(-sw / 2 + 0.07, 0.17, -0.26));
+  inst(new T.BoxGeometry(0.03, 0.34, 0.03), legM, seats, at(sw / 2 - 0.07, 0.17, -0.26));
+
+  // front and back walls, with a curtain in each aisle and an exit sign over the front
+  const exitTex = canvasTex(256, 96, (g, w, h) => { g.fillStyle = '#0f7a3c'; g.fillRect(0, 0, w, h); label(g, 'UITGANG', w / 2, h / 2 + 2, 46, '#f4fff6', 800); });
+  for (const [z, s] of [[zF, 1], [zB, -1]]) {
+    box(G, P.w, P.ch, 0.06, wallM, cx, y0 + P.ch / 2, z);
+    for (const ax of (aisles.length ? aisles : [cx])) {
+      const c = box(G, Math.max(0.3, P.aisle - 0.06), P.ch - 0.35, 0.03, curtainM, ax, y0 + (P.ch - 0.35) / 2, z + s * 0.05);
+      if (s === 1) { screen(G, exitTex, 0.24, 0.09, ax, y0 + P.ch - 0.17, z + 0.035); }
+      c.userData.curtain = true;
+    }
+  }
+  // warm ceiling lights, for the cabin-lights switch in the cockpit
+  const lights = [-1.6, 1.4].map(z => { const l = new T.PointLight(0xffe9cc, 0, 5, 2); l.position.set(cx, ceilY - 0.15, z); G.add(l); return l; });
+
+  // ---- the seatback screens: flight information, as on a real flight ----
+  function drawIfe(v) {
+    const g = seats.ife.image.getContext('2d'), W = 512, H = 320, nl = n => Math.round(n).toLocaleString('nl-BE');
+    const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, '#0c2140'); gr.addColorStop(1, '#16406f');
+    g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    // map: north up, the plane in the middle, the nearest airport as a dot
+    const mx = 140, my = 168, R = 112;
+    g.strokeStyle = 'rgba(255,255,255,.18)'; g.lineWidth = 2;
+    for (const r of [R / 2, R]) { g.beginPath(); g.arc(mx, my, r, 0, 7); g.stroke(); }
+    if (v.near) {
+      const k = Math.min(1, v.near.dist / 40) * R, a = v.near.brg / 57.2958;
+      const ax = mx + Math.sin(a) * k, ay = my - Math.cos(a) * k;
+      g.setLineDash([6, 6]); g.beginPath(); g.moveTo(mx, my); g.lineTo(ax, ay); g.stroke(); g.setLineDash([]);
+      g.fillStyle = '#ffd25a'; g.beginPath(); g.arc(ax, ay, 7, 0, 7); g.fill();
+    }
+    g.save(); g.translate(mx, my); g.rotate(v.hdg / 57.2958); g.fillStyle = '#ffffff';
+    g.beginPath(); g.moveTo(0, -18); g.lineTo(4, -4); g.lineTo(18, 4); g.lineTo(18, 8); g.lineTo(4, 4); g.lineTo(3, 14); g.lineTo(8, 18); g.lineTo(-8, 18); g.lineTo(-3, 14); g.lineTo(-4, 4); g.lineTo(-18, 8); g.lineTo(-18, 4); g.lineTo(-4, -4); g.closePath(); g.fill();
+    g.restore();
+    g.font = '600 22px Figtree, system-ui'; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+    g.fillStyle = 'rgba(255,255,255,.65)'; g.fillText('VLUCHTINFORMATIE', 24, 40);
+    const m = Math.max(0, v.ft * 0.3048), rows2 = [['Hoogte', nl(Math.round(m / 10) * 10) + ' m'],
+      ['Snelheid', nl(Math.round(v.gs * 1.852 / 5) * 5) + ' km/u'], ['Buiten', Math.round(8 - 6.5 * m / 1000) + ' °C'],
+      ['Naar', v.near ? v.near.a.name : '–'], ['Afstand', v.near ? nl(v.near.dist * 1.852) + ' km' : '–']];
+    rows2.forEach(([k, val], i) => {
+      const y = 92 + i * 48;
+      g.fillStyle = 'rgba(255,255,255,.6)'; g.font = '500 18px Figtree, system-ui'; g.fillText(k, 286, y);
+      g.fillStyle = '#ffffff'; g.font = '700 ' + (val.length > 14 ? 19 : 26) + 'px Figtree, system-ui'; g.fillText(val, 286, y + 26);
+    });
+    seats.ife.needsUpdate = true;
+  }
+
+  let last = 0, readOn = false;
+  return {
+    group: G, seat: -cx, pickable, sunAt: V(cx * 0.6, y0 + 0.7, -0.3), shadow: 3.4,
+    press(id) {
+      if (id === 'read') readOn = !readOn;
+      else if (id.startsWith('shade:')) { const i = +id.slice(6); shadeT[i] = shadeT[i] > 0.5 ? 0 : 1; }
+    },
+    update(v) {
+      const dt = Math.min(0.1, v.time - last); last = v.time;
+      for (const i of own) if (shadeF[i] !== shadeT[i]) { shadeF[i] += Math.max(-dt * 1.4, Math.min(dt * 1.4, shadeT[i] - shadeF[i])); placeShade(i); }
+      const on = v.power && v.sw.cabine;
+      coveM.color.set(on ? '#fff1d8' : '#3e3d3b');
+      for (const l of lights) l.intensity = on ? 0.55 : 0;
+      signM.emissiveIntensity = v.power && v.sw.gordels ? 1.1 : 0;
+      if (ownLamp) ownLamp.visible = readOn && v.power;
+      spot.intensity = readOn && v.power ? 1.6 : 0;
+      if (seats.ife && v.ife) drawIfe(v);
+    },
+  };
+}
+
+const BUILDERS = {kingair: kingAir, cabin};
 window.Cockpit = {create: (canvas, screens) => new Layer(canvas, screens), types: Object.keys(BUILDERS)};
 })();
