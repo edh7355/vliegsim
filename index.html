@@ -136,8 +136,9 @@ async function tryPhoto() {
   try {
     const t = await Cesium.createGooglePhotorealistic3DTileset();
     // the photos have daylight baked in: full colour by day, warmer and darker around sunset, dim at night
-    t.customShader = new Cesium.CustomShader({fragmentShaderText: `void fragmentMain(FragmentInput fsInput, inout czm_modelMaterial material) {
-      vec3 p = fsInput.attributes.positionWC;
+    t.customShader = new Cesium.CustomShader({fragmentShaderText: `float hash13(vec3 q) { q = fract(q * 0.1031); q += dot(q, q.zyx + 31.32); return fract((q.x + q.y) * q.z); }
+    void fragmentMain(FragmentInput fsInput, inout czm_modelMaterial material) {
+      vec3 p = fsInput.attributes.positionWC, base = material.diffuse;
       float y = dot(czm_sunDirectionWC, normalize(p)); // sine of the sun's height
       float d = clamp(0.6 + 4.0 * y, 0.2, 1.0), warm = clamp(y * 6.0, 0.0, 1.0);
       material.diffuse *= pow(vec3(d, d * (0.84 + 0.16 * warm), d * (0.72 + 0.28 * warm)), vec3(2.2)); // colours are linear here
@@ -148,6 +149,18 @@ async function tryPhoto() {
       float f = 1.0 - exp(-5.5e-5 * length(fsInput.attributes.positionEC) * avg);
       vec3 haze = mix(vec3(0.002, 0.0025, 0.004), mix(vec3(0.52, 0.36, 0.25), vec3(0.60, 0.67, 0.78), warm), clamp(0.25 + 5.0 * y, 0.0, 1.0));
       material.diffuse = mix(material.diffuse, haze, f);
+      // at night the towns light up: streets and squares (grey, not green or red) get orange street lamps
+      float night = 1.0 - smoothstep(-0.1, 0.02, y);
+      if (night > 0.0) {
+        float hi = max(base.r, max(base.g, base.b)), lo = min(base.r, min(base.g, base.b)), sat = (hi - lo) / max(hi, 0.001);
+        float street = (1.0 - smoothstep(0.1, 0.3, sat)) * smoothstep(0.02, 0.08, hi) * (1.0 - smoothstep(0.0, 0.02, base.g - max(base.r, base.b)));
+        vec3 cell = floor(p / 18.0), loc = (fract(p / 18.0) - 0.5) * 18.0;
+        float lamp = step(1.0 - 0.45 * street, hash13(mod(cell, 4096.0))); // is there a lamp in this 18 m cell
+        float pool = lamp * exp(-dot(loc, loc) / 18.0);                       // its pool of light, a few metres wide
+        float far = smoothstep(4.0, 25.0, length(fwidth(p)));                 // metres per pixel: far away, just the glow
+        float glow = mix(pool, 0.45 * street * 0.25, far) + 0.02 * street;
+        material.diffuse += vec3(1.0, 0.52, 0.18) * glow * night * (1.0 - 0.7 * f);
+      }
     }`});
     photo = scene.primitives.add(t); photoGen++;
     // the terrain stays for the physics, but unseen: where it pokes through Google's world it would show unhazed patches
