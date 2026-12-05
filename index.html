@@ -41,6 +41,7 @@ button:focus-visible{outline:3px solid #3ddc84;outline-offset:3px}
 #cockpit3d{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;display:none}
 body.cockpit #cockpit3d{display:block}
 body.cockpit #hud,body.cockpit #keys,body.cockpit #warn{display:none!important}
+#tip{position:fixed;z-index:5;pointer-events:none;padding:5px 10px;border-radius:8px;font-size:13px;font-weight:600;white-space:nowrap}
 @media(max-width:700px){#keys{display:none}#hud{gap:6px 14px}#hud div b{font-size:19px}}
 </style>
 </head>
@@ -56,6 +57,7 @@ body.cockpit #hud,body.cockpit #keys,body.cockpit #warn{display:none!important}
   <div><span>Gas</span><b id="thr">0%</b></div>
   <div><span>Toestel</span><b id="plane">–</b></div>
   <div><span>Camera</span><b id="camn">Achter</b></div>
+  <div><span>Gestel · flaps</span><b id="cfg">uit · op</b></div>
   <div id="gas"><i id="gasbar"></i></div>
 </div>
 <div id="keys" class="glass">
@@ -63,11 +65,13 @@ body.cockpit #hud,body.cockpit #keys,body.cockpit #warn{display:none!important}
   <kbd>←</kbd>/<kbd>→</kbd> rollen &nbsp; <kbd>A</kbd>/<kbd>D</kbd> roer (sturen op de grond)<br>
   <kbd>B</kbd> rem &nbsp; <kbd>C</kbd> of <kbd>1</kbd>–<kbd>5</kbd> camera &nbsp; <kbd>I</kbd> hoogteroer omkeren<br>
   Vrije camera: slepen om te draaien, scrollen om te zoomen<br>
-  Cockpit: slepen om rond te kijken, scrollen om in te zoomen, <kbd>1</kbd> kijkt weer recht vooruit<br>
+  Cockpit: slepen om rond te kijken, scrollen om in te zoomen, klik op schakelaars, <kbd>1</kbd> kijkt weer recht vooruit<br>
+  <kbd>G</kbd> landingsgestel &nbsp; <kbd>F</kbd> flaps uit, <kbd>Shift</kbd>+<kbd>F</kbd> flaps in &nbsp; <kbd>Shift</kbd>+<kbd>B</kbd> parkeerrem<br>
   <kbd>E</kbd> motor aan/uit &nbsp; <kbd>M</kbd> geluid aan/uit (start uit) &nbsp; <kbd>V</kbd> ander toestel<br>
   <kbd>P</kbd> pauze &nbsp; <kbd>R</kbd> opnieuw &nbsp; <kbd>L</kbd> luchthaven
 </div>
 <div id="warn">OVERTREK</div>
+<div id="tip" class="glass" hidden></div>
 <div id="overlay">
   <div id="card" class="glass">
     <h1 id="title">Vliegsim</h1>
@@ -112,7 +116,7 @@ scene.screenSpaceCameraController.enableInputs = false;
 globe.depthTestAgainstTerrain = true;
 scene.moon.show = false; // drawn as a dark disc in daylight
 // always daylight: the sky and haze follow the sun
-const noon = new Date(); noon.setUTCHours(11, 0, 0, 0);
+const noon = new Date(); noon.setUTCHours(15, 0, 0, 0);
 viewer.clock.currentTime = Cesium.JulianDate.fromDate(noon);
 viewer.clock.shouldAnimate = true;
 Cesium.createOsmBuildingsAsync().then(b => scene.primitives.add(b)).catch(() => {});
@@ -161,6 +165,12 @@ const S = {pos: new V3(), vel: new V3(), q: new Q(), thr: 0, crashed: false, pau
 const ctl = {p: 0, r: 0, y: 0};
 const keys = {};
 let camMode = 1, invert = false, muted = true, airport = null, geoid = 0, loading = false, engineOn = true, n1 = 0;
+const sw = {bat: 1, genL: 1, genR: 1, avn: 1, panel: 0, land: 0, taxi: 0, nav: 1, beacon: 1, strobe: 0,
+  pitotL: 0, pitotR: 0, ruitL: 0, ruitR: 0, inlaat: 0, gordels: 1, cabine: 1, airco: 0, vent: 0, druk: 0, gear: 1, flaps: 0, park: 0};
+let gearPos = 1, flap = 0;
+// the battery, or a running generator, gives power; flaps, gear, screens and lamps need it
+const powered = () => sw.bat || ((sw.genL || sw.genR) && n1 > 0.55);
+function setGear(down) { if (down || !S.ground) sw.gear = down ? 1 : 0; } // on the ground the gear stays locked down
 function setEngine(on) {
   engineOn = on;
   model.activeAnimations.removeAll(); // the propellers
@@ -169,7 +179,7 @@ function setEngine(on) {
 const CAMS = ['Cockpit', 'Achter', 'Vrij', 'Toren', 'Zijkant'];
 function setCam(m) {
   if (m === 0 && camMode === 0) { headYaw = 0; headPitch = -0.2; cockpitFov = 1.31; }
-  camMode = m; $('camn').textContent = CAMS[m];
+  camMode = m; $('camn').textContent = CAMS[m]; $('tip').hidden = true;
   document.body.classList.toggle('cockpit', m === 0);
   camReady = false; towerSet = false; viewer.camera.frustum.fov = m === 0 ? cockpitFov : Math.PI / 3;
 }
@@ -188,6 +198,7 @@ async function start(ap) {
   Cesium.Cartesian3.fromDegrees(lon, lat, h + GEAR, ell, P);
   setFrame(P);
   S.pos.set(0, h + GEAR, 0); S.vel.set(0, 0, 0); S.thr = 0; S.gam = 0; lastGround = h; n1 = 0.62;
+  sw.gear = 1; sw.flaps = 0; sw.park = 0; gearPos = 1; flap = 0; sw.panel = sunLocal(tmp).y < 0.12 ? 1 : 0; // panel lights on at dusk
   S.q.setFromAxisAngle(new V3(0, 1, 0), -h0);
   camReady = false; towerSet = false;
   if (model.ready) setEngine(true); else engineOn = true;
@@ -204,6 +215,9 @@ addEventListener('keydown', e => {
   if (/^Digit[1-5]$/.test(e.code)) setCam(+e.code[5] - 1);
   if (e.code === 'KeyI') invert = !invert;
   if (e.code === 'KeyE' && !e.repeat) setEngine(!engineOn);
+  if (e.code === 'KeyG' && !e.repeat) setGear(!sw.gear);
+  if (e.code === 'KeyF' && !e.repeat) sw.flaps = Math.max(0, Math.min(2, sw.flaps + (e.shiftKey ? -1 : 1)));
+  if (e.code === 'KeyB' && e.shiftKey && !e.repeat) sw.park ^= 1;
   if (e.code === 'KeyV' && !e.repeat) loadPlane((pi + 1) % PLANES.length);
   if (e.code === 'KeyM') { muted = !muted; audio && audio.g.gain.setTargetAtTime(0, audio.ctx.currentTime, 0.05); }
   if (e.code === 'KeyP' && !S.crashed && !loading && $('overlay').style.display === 'none') S.paused = !S.paused;
@@ -219,7 +233,8 @@ let headYaw = 0, headPitch = -0.2, cockpitFov = 1.31; // cockpit head turn and h
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 viewer.canvas.addEventListener('pointerdown', e => { drag = down = {x: e.clientX, y: e.clientY}; });
 addEventListener('pointermove', e => {
-  if (!drag) return;
+  if (!drag) { showTip(e.clientX, e.clientY); return; }
+  $('tip').hidden = true;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   if (camMode === 2) { oy -= dx * 0.006; op = clamp(op + dy * 0.004, -0.15, 1.45); }
   if (camMode === 0) { const k = 0.004 * cockpitFov / 1.31; headYaw = clamp(headYaw - dx * k, -2.6, 2.6); headPitch = clamp(headPitch - dy * k, -1.3, 0.8); }
@@ -279,7 +294,11 @@ function step(dt) {
   const aoa = Math.atan2(-vu, Math.max(vf, 1)), slip = Math.atan2(vr, Math.max(vf, 1));
   const qS = 0.5 * RHO * spd * spd * WING;
   stalled = Math.abs(aoa) > 0.27 && !S.ground && spd > 5;
-  let cl = Math.max(-1.2, Math.min(1.6, 0.35 + 5.2 * aoa));
+  if (powered()) { // the flaps take 8 s and the gear 6 s to run all the way
+    flap += clamp(sw.flaps / 2 - flap, -dt / 8, dt / 8);
+    gearPos += clamp(sw.gear - gearPos, -dt / 6, dt / 6);
+  }
+  let cl = Math.max(-1.2, Math.min(1.6 + 0.5 * flap, 0.35 + 0.5 * flap + 5.2 * aoa));
   if (stalled) cl *= 0.4;
 
   // body rotation: controls, plus the nose weathervaning into the airflow;
@@ -299,7 +318,7 @@ function step(dt) {
   F.set(0, -9.81 * MASS, 0);
   if (spd > 0.1) {
     tmp.copy(S.vel).divideScalar(spd);
-    F.addScaledVector(tmp, -qS * (0.03 + 0.045 * cl * cl));
+    F.addScaledVector(tmp, -qS * (0.022 + 0.008 * gearPos + 0.03 * flap + 0.045 * cl * cl));
     tmp.multiplyScalar(-up.dot(tmp)).add(up).normalize(); // lift: square to the airflow, on the wings' side
     F.addScaledVector(tmp, qS * cl);
   }
@@ -319,6 +338,7 @@ function step(dt) {
     tmp.set(groundY(x - 4, z) - groundY(x + 4, z), 8, groundY(x, z - 4) - groundY(x, z + 4)).normalize();
     const vn = S.vel.dot(tmp); // speed into the ground, along the terrain normal
     if (tmp.y < 0.94 && S.vel.length() > 3) return crash('Je vloog tegen een helling.');
+    if (gearPos < 0.95) return crash('Je landde zonder landingsgestel. Klap het uit met G voor de landing.');
     if (vn < -6) return crash('Te harde landing: ' + Math.round(-vn * 196.85) + ' ft/min naar beneden.');
     if (Math.abs(eul.z) > 0.35 || eul.x < -0.15) return crash('Een vleugel of de neus raakte de grond.');
     S.pos.y = floor + GEAR;
@@ -326,7 +346,7 @@ function step(dt) {
     eul.z = 0; eul.x = Math.min(0.2, Math.max(0, eul.x)); S.q.setFromEuler(eul);
     right.set(1, 0, 0).applyQuaternion(S.q);
     S.vel.addScaledVector(right, -S.vel.dot(right));             // tyres don't slide sideways
-    const hs = Math.hypot(S.vel.x, S.vel.z), brake = (keys.KeyB || (S.thr < 0.02 && hs < 2) ? 5 : 0.3) * dt; // idle and slow: parked
+    const hs = Math.hypot(S.vel.x, S.vel.z), brake = (keys.KeyB || sw.park || (S.thr < 0.02 && hs < 2) ? 5 : 0.3) * dt; // idle and slow: parked
     if (hs > 0) { const f = Math.max(0, hs - brake) / hs; S.vel.x *= f; S.vel.z *= f; }
   }
 }
@@ -664,9 +684,35 @@ const pc = new Cesium.Cartographic(), sunE = new Cesium.Cartesian3(), sunM = new
 let ackW = [], ackC = [], curW = [], curC = [], cockpitFrame = 0;
 // the master lamps blink until pressed, and again when a new warning comes on
 function pressCockpit(x, y) {
-  const hit = CP.pick(x, y);
-  if (hit === 'mw') ackW = curW.slice();
-  if (hit === 'mc') ackC = curC.slice();
+  const id = CP.pick(x, y)?.pick;
+  if (!id) return;
+  if (id === 'mw') ackW = curW.slice();
+  else if (id === 'mc') ackC = curC.slice();
+  else if (id === 'gear') setGear(!sw.gear);
+  else if (id === 'flaps') sw.flaps = (sw.flaps + 1) % 3;
+  else if (id === 'cond') setEngine(!engineOn);
+  else if (id in sw) sw[id] ^= 1;
+  clickSound(); showTip(x, y);
+}
+let tipAt = null; // where the mouse last stood, so the label can follow a switch that changes by key
+function showTip(x, y) {
+  tipAt = {x, y};
+  const u = camMode === 0 && !S.paused ? CP.pick(x, y) : null, t = $('tip');
+  viewer.canvas.style.cursor = u ? 'pointer' : '';
+  if (!u) { t.hidden = true; return; }
+  const id = u.pick, state =
+    id === 'gear' ? (sw.gear ? 'UIT (omlaag)' + (S.ground ? ', kan op de grond niet in' : '') : 'IN (opgeklapt)') :
+    id === 'flaps' ? ['OP', 'NADERING', 'LANDING'][sw.flaps] + ' (klik: volgende stand)' :
+    id === 'cond' ? (engineOn ? 'motor AAN' : 'motor UIT') :
+    id in sw ? (sw[id] ? 'AAN' : 'UIT') : '';
+  t.textContent = u.tip + (state ? ': ' + state : '');
+  t.style.left = x + 14 + 'px'; t.style.top = y + 18 + 'px'; t.hidden = false;
+}
+function clickSound() { // a short tick, unless the sound is off
+  if (!audio || muted) return;
+  const c = audio.ctx, b = c.createBuffer(1, 900, c.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / 70);
+  const src = c.createBufferSource(), g = c.createGain(); g.gain.value = 0.3; src.buffer = b; src.connect(g).connect(c.destination); src.start();
 }
 function sunLocal(out) { // direction to the sun in the local frame (x east, y up, z south)
   const t = viewer.clock.currentTime;
@@ -688,10 +734,10 @@ function cockpit(kn, ft, hdg) {
     trk: gs > 2 ? (Math.atan2(S.vel.x, -S.vel.z) * DEG + 360) % 360 : hdg,
     slip: S.vel.dot(right) / Math.max(S.vel.length(), 1) * 4, stall: stalled};
   // the PFD every frame, the slower screens less often (each redraw is uploaded to the graphics card)
-  const dirty = ['pfd'];
-  drawPFD(SCR.pfd, d);
+  const pw = powered(), avionics = pw && sw.avn, dirty = [];
+  if (avionics) { drawPFD(SCR.pfd, d); dirty.push('pfd'); }
   if (cockpitFrame % 2 === 0) { drawStby(SCR.stby, d); dirty.push('stby'); }
-  if (cockpitFrame % 3 === 0) {
+  if (avionics && cockpitFrame % 3 === 0) {
     // turboprop gauges, all following the spool speed n1 (shortcut: shown values, not a real engine model)
     const run = clamp((n1 - 0.62) / 0.39, 0, 1);
     drawMFD(SCR.mfd, d, {
@@ -706,8 +752,12 @@ function cockpit(kn, ft, hdg) {
     dirty.push('mfd');
   }
   cockpitFrame++;
-  const lamps = {oilL: n1 < 0.5, oilR: n1 < 0.5, stall: stalled, genL: n1 < 0.55, genR: n1 < 0.55, brake: !!keys.KeyB && S.ground};
-  curW = ['oilL', 'oilR'].filter(k => lamps[k]); curC = ['genL', 'genR'].filter(k => lamps[k]);
+  if (tipAt && !$('tip').hidden && cockpitFrame % 10 === 0) showTip(tipAt.x, tipAt.y);
+  // gear warning: gear not down while the power is pulled back or the flaps are past approach
+  const gearWarn = gearPos < 1 && !S.ground && (S.thr < 0.15 || flap > 0.6);
+  const lamps = pw ? {oilL: n1 < 0.5, oilR: n1 < 0.5, stall: stalled, gear: gearWarn, genL: !sw.genL || n1 < 0.55, genR: !sw.genR || n1 < 0.55,
+    bat: !sw.bat, park: !!sw.park, brake: !!keys.KeyB && S.ground} : {};
+  curW = ['oilL', 'oilR'].filter(k => lamps[k]); curC = ['genL', 'genR', 'bat'].filter(k => lamps[k]);
   if (!curW.length) ackW = []; if (!curC.length) ackC = [];
   // sun and sky in the plane's own axes, so the light in the cockpit turns with the plane
   qInv.copy(S.q).invert();
@@ -715,7 +765,8 @@ function cockpit(kn, ft, hdg) {
   const c = viewer.canvas, aspect = c.clientWidth / Math.max(1, c.clientHeight), f = viewer.camera.frustum.fov;
   CP.use(plane.cockpit || 'kingair');
   CP.render({yaw: headYaw, pitch: headPitch, vfov: aspect >= 1 ? 2 * Math.atan(Math.tan(f / 2) / aspect) : f,
-    sun: sunB, skyUp: skyB, dirty, time: performance.now() / 1000, thr: S.thr, engineOn, ctlP: ctl.p, ctlR: ctl.r, lamps,
+    sun: sunB, skyUp: skyB, dirty, time: performance.now() / 1000, thr: S.thr, engineOn, ctlP: ctl.p, ctlR: ctl.r, ctlY: ctl.y, lamps,
+    sw, power: pw, avionics, flap, hdg, gearGreen: pw && gearPos > 0.999, gearRed: pw && (gearWarn || (gearPos > 0.001 && gearPos < 0.999)),
     flashW: curW.some(k => !ackW.includes(k)), flashC: curC.some(k => !ackC.includes(k))});
 }
 
@@ -730,6 +781,7 @@ function hud(dt) {
   $('vs').textContent = Math.round(S.vel.y * 196.85 / 10) * 10 + ' ft/min';
   $('thr').textContent = engineOn ? Math.round(S.thr * 100) + '%' : 'Motor uit';
   $('gasbar').style.width = S.thr * 100 + '%';
+  $('cfg').textContent = (gearPos > 0.999 ? 'uit' : gearPos < 0.001 ? 'in' : '…') + ' · ' + ['op', 'nadering', 'landing'][sw.flaps];
   $('warn').style.display = stalled ? 'block' : 'none';
   if (audio) {
     const t = audio.ctx.currentTime, spool = clamp((n1 - 0.3) / 0.71, 0, 1);
