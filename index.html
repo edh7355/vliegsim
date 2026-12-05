@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vliegsim</title>
+<link rel="preconnect" href="https://fonts.gstatic.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;700;800&display=swap" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/cesium@1.148.1/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
+<style>
+/* VOICE: rustig en echt, zoals een zomerse vlucht boven België
+   IDEA: de instrumenten van een klein sportvliegtuig
+   PICTURE: de echte wereld (satelliet + reliëf), schermvullend
+   COLOUR and TYPE: wit glas-HUD, groen voor goed, rood voor gevaar; Figtree
+   LAYOUT: wereld vol scherm, instrumenten linksonder, toetsen rechtsonder */
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#0b1622;font:15px/1.45 Figtree,system-ui,sans-serif;color:#fff}
+#globe{position:fixed;inset:0}
+.glass{background:rgba(8,22,36,.6);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-radius:14px}
+#hud{position:fixed;left:14px;bottom:44px;display:grid;grid-template-columns:repeat(3,minmax(0,auto));gap:8px 22px;padding:12px 18px;font-variant-numeric:tabular-nums}
+#hud div span{display:block;font-size:12px;opacity:.75}
+#hud div b{font-size:24px;font-weight:700;white-space:nowrap}
+#gas{grid-column:1/-1;height:8px;border-radius:4px;background:rgba(255,255,255,.18);overflow:hidden}
+#gas i{display:block;height:100%;width:0;background:#3ddc84}
+#keys{position:fixed;right:14px;bottom:44px;padding:10px 14px;font-size:13px;line-height:1.7}
+#keys kbd{display:inline-block;min-width:22px;padding:0 5px;border-radius:5px;background:rgba(255,255,255,.16);text-align:center;font:600 12px/20px Figtree,system-ui}
+#warn{position:fixed;top:18px;left:50%;transform:translateX(-50%);padding:6px 16px;border-radius:8px;background:#d6362f;font-weight:800;display:none}
+#overlay{position:fixed;inset:0;display:grid;place-items:center;background:rgba(8,22,36,.35);padding:16px}
+#card{width:min(460px,100%);padding:26px 28px;text-align:center}
+#card h1{margin:0 0 6px;font-size:40px;line-height:1.05;font-weight:800}
+#card p{margin:0 0 18px;opacity:.9}
+#choices{display:grid;gap:8px;margin-top:14px}
+button{font:700 16px Figtree,system-ui;color:#08223a;background:#fff;border:0;border-radius:999px;padding:11px 24px;min-height:44px;cursor:pointer}
+#choices button{background:rgba(255,255,255,.14);color:#fff;border-radius:12px;text-align:left;display:flex;justify-content:space-between;gap:12px}
+#choices button small{opacity:.7;font-weight:500}
+#choices button:hover{background:rgba(255,255,255,.24)}
+button:focus-visible{outline:3px solid #3ddc84;outline-offset:3px}
+.cesium-viewer-bottom{opacity:.75}
+@media(max-width:700px){#keys{display:none}#hud{gap:6px 14px}#hud div b{font-size:19px}}
+</style>
+</head>
+<body>
+<div id="globe"></div>
+<div id="hud" class="glass">
+  <div><span>Snelheid</span><b id="spd">0 kn</b></div>
+  <div><span>Hoogte</span><b id="alt">0 ft</b></div>
+  <div><span>Koers</span><b id="hdg">000°</b></div>
+  <div><span>Stijgen</span><b id="vs">0 ft/min</b></div>
+  <div><span>Gas</span><b id="thr">0%</b></div>
+  <div><span>Camera</span><b id="camn">Achter</b></div>
+  <div id="gas"><i id="gasbar"></i></div>
+</div>
+<div id="keys" class="glass">
+  <kbd>W</kbd>/<kbd>S</kbd> gas &nbsp; <kbd>↑</kbd>/<kbd>↓</kbd> neus omlaag/omhoog<br>
+  <kbd>←</kbd>/<kbd>→</kbd> rollen &nbsp; <kbd>A</kbd>/<kbd>D</kbd> roer (sturen op de grond)<br>
+  <kbd>B</kbd> rem &nbsp; <kbd>C</kbd> camera &nbsp; <kbd>I</kbd> hoogteroer omkeren<br>
+  <kbd>P</kbd> pauze &nbsp; <kbd>M</kbd> geluid &nbsp; <kbd>R</kbd> opnieuw &nbsp; <kbd>L</kbd> luchthaven
+</div>
+<div id="warn">OVERTREK</div>
+<div id="overlay">
+  <div id="card" class="glass">
+    <h1 id="title">Vliegsim</h1>
+    <p id="text">De wereld wordt geladen…</p>
+    <button id="go" hidden>Opnieuw</button>
+    <div id="choices"></div>
+  </div>
+</div>
+<script>window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.148.1/Build/Cesium/';</script>
+<script src="https://cdn.jsdelivr.net/npm/cesium@1.148.1/Build/Cesium/Cesium.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(async () => {
+// Your own free token from ion.cesium.com (Access Tokens). Empty = Cesium's demo token, for testing only.
+const ION_TOKEN = '';
+if (ION_TOKEN) Cesium.Ion.defaultAccessToken = ION_TOKEN;
+
+const $ = id => document.getElementById(id);
+const V3 = THREE.Vector3, Q = THREE.Quaternion;
+// Runway ends from OurAirports (public domain); you start at the end, facing down the runway.
+const AIRPORTS = [
+  {name: 'Brussel-Zaventem', rwy: '25R', lat: 50.912601, lon: 4.502630, hdg: 245, ft: 110},
+  {name: 'Antwerpen-Deurne', rwy: '29', lat: 51.187801, lon: 4.473050, hdg: 289.8, ft: 39},
+  {name: 'Oostende', rwy: '26', lat: 51.2034, lon: 2.89727, hdg: 256, ft: 13},
+  {name: 'Amsterdam Schiphol', rwy: '18R', lat: 52.362701, lon: 4.711930, hdg: 183, ft: -13},
+  {name: 'Innsbruck (Alpen)', rwy: '26', lat: 47.261632, lon: 11.357028, hdg: 261, ft: 1900},
+];
+
+// ---------- the world ----------
+let tp;
+try { tp = await Cesium.createWorldTerrainAsync(); } catch (err) { tp = new Cesium.EllipsoidTerrainProvider(); }
+const viewer = new Cesium.Viewer('globe', {
+  terrainProvider: tp, animation: false, timeline: false, baseLayerPicker: false, geocoder: false,
+  homeButton: false, sceneModePicker: false, navigationHelpButton: false, fullscreenButton: false,
+  infoBox: false, selectionIndicator: false, useDefaultRenderLoop: false,
+});
+const scene = viewer.scene, globe = scene.globe, ell = Cesium.Ellipsoid.WGS84;
+scene.screenSpaceCameraController.enableInputs = false;
+globe.depthTestAgainstTerrain = true;
+// always daylight: the sky and haze follow the sun
+const noon = new Date(); noon.setUTCHours(11, 0, 0, 0);
+viewer.clock.currentTime = Cesium.JulianDate.fromDate(noon);
+viewer.clock.shouldAnimate = true;
+Cesium.createOsmBuildingsAsync().then(b => scene.primitives.add(b)).catch(() => {});
+const model = scene.primitives.add(await Cesium.Model.fromGltfAsync({url: 'Cesium_Air.glb', scale: 0.6}));
+model.readyEvent.addEventListener(() => model.activeAnimations.addAll({loop: Cesium.ModelAnimationLoop.REPEAT, multiplier: 3}));
+
+// ---------- local frame: three.js axes x = east, y = up, z = south, re-centred under the plane every frame ----------
+const G = new V3(), E = new V3(), N = new V3(), U = new V3(), B = new THREE.Matrix4(), Bold = new THREE.Matrix4(), R4 = new THREE.Matrix4();
+const m4 = new Cesium.Matrix4(), c3 = new Cesium.Cartesian3(), carto = new Cesium.Cartographic(), P = new Cesium.Cartesian3();
+const w1 = new V3(), w2 = new V3();
+const toC3 = v => Cesium.Cartesian3.fromElements(v.x, v.y, v.z, c3);
+function setFrame(p) {
+  Cesium.Transforms.eastNorthUpToFixedFrame(p, ell, m4);
+  E.set(m4[0], m4[1], m4[2]); N.set(m4[4], m4[5], m4[6]); U.set(m4[8], m4[9], m4[10]);
+  const g = ell.scaleToGeodeticSurface(p, c3); G.set(g.x, g.y, g.z);
+  B.makeBasis(E, U, w1.copy(N).negate());
+}
+const toECEF = (v, out) => out.copy(v).applyMatrix4(B).add(G);
+let lastGround = 0;
+function groundY(x, z) {
+  toECEF(w1.set(x, 0, z), w2);
+  Cesium.Cartographic.fromCartesian(toC3(w2), ell, carto);
+  const h = globe.getHeight(carto);
+  return h === undefined ? lastGround : (lastGround = h);
+}
+
+// ---------- state & input ----------
+const GEAR = 1.1, MASS = 1100, WING = 16.2, RHO = 1.225;
+const S = {pos: new V3(), vel: new V3(), q: new Q(), thr: 0, crashed: false, paused: true, ground: true, gam: 0};
+const ctl = {p: 0, r: 0, y: 0};
+const keys = {};
+let camMode = 0, invert = false, muted = false, airport = null, geoid = 0, loading = false;
+
+async function start(ap) {
+  airport = ap; loading = true; S.paused = true; S.crashed = false;
+  showOverlay(ap.name, 'Kaart en reliëf laden…', false);
+  const h0 = Math.PI / 180 * ap.hdg, lat = ap.lat + 40 * Math.cos(h0) / 111320;
+  const lon = ap.lon + 40 * Math.sin(h0) / (111320 * Math.cos(ap.lat * Math.PI / 180));
+  let h = ap.ft * 0.3048;
+  try {
+    const [s] = await Cesium.sampleTerrainMostDetailed(tp, [Cesium.Cartographic.fromDegrees(lon, lat)]);
+    if (Number.isFinite(s.height)) h = s.height;
+  } catch (err) { /* keep the published elevation */ }
+  geoid = h - ap.ft * 0.3048; // terrain heights are above the ellipsoid; the HUD shows feet above sea level
+  Cesium.Cartesian3.fromDegrees(lon, lat, h + GEAR, ell, P);
+  setFrame(P);
+  S.pos.set(0, h + GEAR, 0); S.vel.set(0, 0, 0); S.thr = 0; S.gam = 0; lastGround = h;
+  S.q.setFromAxisAngle(new V3(0, 1, 0), -h0);
+  camReady = false;
+  const t0 = performance.now();
+  while (!globe.tilesLoaded && performance.now() - t0 < 12000) await new Promise(r => setTimeout(r, 200));
+  loading = false;
+  hideOverlay();
+}
+
+addEventListener('keydown', e => {
+  if (e.key.startsWith('Arrow') || e.key === ' ') e.preventDefault();
+  keys[e.code] = true;
+  if (e.code === 'KeyC') { camMode = 1 - camMode; $('camn').textContent = camMode ? 'Cockpit' : 'Achter'; }
+  if (e.code === 'KeyI') invert = !invert;
+  if (e.code === 'KeyM') { muted = !muted; audio && audio.g.gain.setTargetAtTime(0, audio.ctx.currentTime, 0.05); }
+  if (e.code === 'KeyP' && !S.crashed && !loading && $('overlay').style.display === 'none') S.paused = !S.paused;
+  if (e.code === 'KeyR' && airport && !loading) start(airport);
+  if (e.code === 'KeyL' && !loading) showOverlay('Kies een luchthaven', 'Je start aan het begin van de startbaan.', true);
+});
+addEventListener('keyup', e => { keys[e.code] = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+
+// ---------- engine sound ----------
+let audio = null;
+function startAudio() {
+  if (audio) return;
+  try {
+    const ctx = new AudioContext(), o = ctx.createOscillator(), f = ctx.createBiquadFilter(), gn = ctx.createGain();
+    o.type = 'sawtooth'; f.type = 'lowpass'; f.frequency.value = 500; gn.gain.value = 0;
+    o.connect(f).connect(gn).connect(ctx.destination); o.start();
+    audio = {ctx, o, g: gn};
+  } catch (err) { audio = null; }
+}
+
+// ---------- overlay ----------
+$('choices').innerHTML = AIRPORTS.map((a, i) =>
+  `<button data-i="${i}">${a.name}<small>baan ${a.rwy}</small></button>`).join('');
+$('choices').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || loading) return;
+  startAudio(); start(AIRPORTS[+b.dataset.i]);
+});
+$('go').addEventListener('click', () => { startAudio(); if (airport && !loading) start(airport); });
+function hideOverlay() { $('overlay').style.display = 'none'; S.paused = false; }
+function showOverlay(title, text, menu, retry = false) {
+  $('title').textContent = title; $('text').textContent = text;
+  $('choices').hidden = !menu; $('go').hidden = !retry;
+  $('overlay').style.display = 'grid'; S.paused = true;
+  (retry ? $('go') : $('choices').querySelector('button'))?.focus();
+}
+
+// ---------- flight model (unchanged from the island version, ground now from real terrain) ----------
+const fwd = new V3(), up = new V3(), right = new V3(), F = new V3(), tmp = new V3(), eul = new THREE.Euler(0, 0, 0, 'YXZ'), dq = new Q();
+let stalled = false;
+function step(dt) {
+  const k = n => keys[n] ? 1 : 0;
+  if (keys.KeyW) S.thr = Math.min(1, S.thr + dt * 0.5);
+  if (keys.KeyS) S.thr = Math.max(0, S.thr - dt * 0.5);
+  const pitchIn = (k('ArrowDown') - k('ArrowUp')) * (invert ? -1 : 1);
+  ctl.p += (pitchIn - ctl.p) * Math.min(1, dt * 5);
+  ctl.r += ((k('ArrowLeft') - k('ArrowRight')) - ctl.r) * Math.min(1, dt * 5);
+  ctl.y += ((k('KeyA') - k('KeyD')) - ctl.y) * Math.min(1, dt * 5);
+
+  fwd.set(0, 0, -1).applyQuaternion(S.q); up.set(0, 1, 0).applyQuaternion(S.q); right.set(1, 0, 0).applyQuaternion(S.q);
+  const spd = S.vel.length(), vf = S.vel.dot(fwd), vu = S.vel.dot(up), vr = S.vel.dot(right);
+  const aoa = Math.atan2(-vu, Math.max(vf, 1)), slip = Math.atan2(vr, Math.max(vf, 1));
+  const qS = 0.5 * RHO * spd * spd * WING;
+  stalled = Math.abs(aoa) > 0.27 && !S.ground && spd > 5;
+  let cl = Math.max(-1.2, Math.min(1.6, 0.35 + 5.2 * aoa));
+  if (stalled) cl *= 0.4;
+
+  // body rotation: controls, plus the nose weathervaning into the airflow;
+  // trimmed at 0.12 rad so hands-off it flies at about 65 kn
+  const eff = Math.min(1.2, spd / 45);
+  const air = S.ground ? 0 : 1;
+  const gam = Math.asin(Math.max(-1, Math.min(1, S.vel.y / Math.max(spd, 1))));
+  const gamRate = (gam - S.gam) / dt; S.gam = gam;
+  // shortcut: damps the up-and-down swing (phugoid) far more than a real plane does, for a calmer game
+  const agl = S.pos.y - groundY(S.pos.x, S.pos.z) - GEAR;
+  const pr = ctl.p * 1.1 * eff - (aoa - 0.12) * 0.6 * eff * air - gamRate * 0.8 * eff * Math.min(1, Math.max(0, agl / 40));
+  const rr = ctl.r * 1.2 * eff - right.y * 0.35 * eff * air * (1 - Math.abs(ctl.r)); // wings slowly level when released
+  const yr = ctl.y * (0.5 * eff + (S.ground ? 0.5 * Math.min(1, spd / 6) : 0)) - slip * 2 * eff * air;
+  dq.setFromEuler(new THREE.Euler(pr * dt, yr * dt, rr * dt, 'YXZ'));
+  S.q.multiply(dq).normalize();
+
+  F.set(0, -9.81 * MASS, 0);
+  if (spd > 0.1) {
+    tmp.copy(S.vel).divideScalar(spd);
+    F.addScaledVector(tmp, -qS * (0.03 + 0.045 * cl * cl));
+    tmp.multiplyScalar(-up.dot(tmp)).add(up).normalize(); // lift: square to the airflow, on the wings' side
+    F.addScaledVector(tmp, qS * cl);
+  }
+  F.addScaledVector(right, -vr * MASS * 1.2 * air);
+  F.addScaledVector(fwd, S.thr * 3200 * (1 - Math.min(spd, 100) / 110));
+  S.vel.addScaledVector(F, dt / MASS);
+  S.pos.addScaledVector(S.vel, dt);
+
+  // ground (shortcut: the sea counts as ground, so you can "land" on water; needs Cesium's water mask to fix)
+  const floor = groundY(S.pos.x, S.pos.z);
+  S.ground = S.pos.y <= floor + GEAR + 0.05;
+  if (S.pos.y < floor + GEAR) {
+    eul.setFromQuaternion(S.q);
+    const x = S.pos.x, z = S.pos.z;
+    tmp.set(groundY(x - 4, z) - groundY(x + 4, z), 8, groundY(x, z - 4) - groundY(x, z + 4)).normalize();
+    const vn = S.vel.dot(tmp); // speed into the ground, along the terrain normal
+    if (tmp.y < 0.94 && S.vel.length() > 3) return crash('Je vloog tegen een helling.');
+    if (vn < -6) return crash('Te harde landing: ' + Math.round(-vn * 196.85) + ' ft/min naar beneden.');
+    if (Math.abs(eul.z) > 0.35 || eul.x < -0.15) return crash('Een vleugel of de neus raakte de grond.');
+    S.pos.y = floor + GEAR;
+    if (vn < 0) S.vel.addScaledVector(tmp, -vn);
+    eul.z = 0; eul.x = Math.min(0.2, Math.max(0, eul.x)); S.q.setFromEuler(eul);
+    right.set(1, 0, 0).applyQuaternion(S.q);
+    S.vel.addScaledVector(right, -S.vel.dot(right));             // tyres don't slide sideways
+    const hs = Math.hypot(S.vel.x, S.vel.z), brake = (keys.KeyB ? 5 : 0.3) * dt;
+    if (hs > 0) { const f = Math.max(0, hs - brake) / hs; S.vel.x *= f; S.vel.z *= f; }
+  }
+}
+function crash(why) {
+  S.crashed = true; S.vel.set(0, 0, 0);
+  showOverlay('Neergestort', why + ' Probeer opnieuw, of kies een andere luchthaven.', true, true);
+}
+
+// move the frame's centre under the plane, turning velocity and attitude into the new frame
+function recentre() {
+  toECEF(w1.set(S.pos.x, 0, S.pos.z), w2);
+  Cesium.Cartographic.fromCartesian(toC3(w2), ell, carto);
+  carto.height = S.pos.y;
+  Cesium.Cartographic.toCartesian(carto, ell, P);
+  Bold.copy(B); setFrame(P);
+  R4.copy(B).transpose().multiply(Bold);
+  S.vel.applyMatrix4(R4); S.q.premultiply(dq.setFromRotationMatrix(R4)).normalize();
+  S.pos.set(0, S.pos.y, 0);
+}
+
+// ---------- model, camera, HUD, loop ----------
+const mRot = new Cesium.Matrix3(), mPos = new Cesium.Cartesian3(), mMat = new Cesium.Matrix4();
+const MODEL_DROP = 0; // metres from the physics point down to the model's origin
+function placeModel() {
+  model.show = camMode === 0;
+  const f = w1.copy(fwd).applyMatrix4(B), u = w2.copy(up).applyMatrix4(B), l = tmp.copy(right).negate().applyMatrix4(B);
+  Cesium.Matrix3.fromColumnMajorArray([f.x, f.y, f.z, l.x, l.y, l.z, u.x, u.y, u.z], mRot);
+  toECEF(tmp.copy(S.pos).addScaledVector(up, -MODEL_DROP), w1);
+  Cesium.Cartesian3.fromElements(w1.x, w1.y, w1.z, mPos);
+  model.modelMatrix = Cesium.Matrix4.fromRotationTranslation(mRot, mPos, mMat);
+}
+const camE = new V3(), goal = new V3(), dir = new V3(), cup = new V3(), crt = new V3();
+let camReady = false;
+function updateCamera(dt) {
+  const cam = viewer.camera;
+  if (camMode === 1) {
+    toECEF(tmp.copy(S.pos).addScaledVector(up, 1.4).addScaledVector(fwd, 2), camE);
+    dir.copy(fwd).applyMatrix4(B); cup.copy(up).applyMatrix4(B);
+  } else {
+    toECEF(tmp.copy(S.pos).addScaledVector(fwd, -28).add(w1.set(0, 7, 0)), goal);
+    if (camReady) camE.lerp(goal, Math.min(1, dt * 4)); else camE.copy(goal);
+    camReady = true;
+    Cesium.Cartographic.fromCartesian(toC3(camE), ell, carto);
+    const gh = globe.getHeight(carto);
+    if (gh !== undefined && carto.height < gh + 2) {
+      carto.height = gh + 2; const c = Cesium.Cartographic.toCartesian(carto, ell, c3); camE.set(c.x, c.y, c.z);
+    }
+    toECEF(tmp.copy(S.pos).addScaledVector(fwd, 15), w1);
+    dir.copy(w1).sub(camE).normalize(); cup.copy(U);
+  }
+  crt.crossVectors(dir, cup).normalize(); cup.crossVectors(crt, dir).normalize();
+  Cesium.Cartesian3.fromElements(camE.x, camE.y, camE.z, cam.position);
+  Cesium.Cartesian3.fromElements(dir.x, dir.y, dir.z, cam.direction);
+  Cesium.Cartesian3.fromElements(cup.x, cup.y, cup.z, cam.up);
+  Cesium.Cartesian3.fromElements(crt.x, crt.y, crt.z, cam.right);
+}
+const pad = n => String(n).padStart(3, '0');
+function hud() {
+  eul.setFromQuaternion(S.q);
+  $('spd').textContent = Math.round(S.vel.length() * 1.944) + ' kn';
+  $('alt').textContent = Math.round((S.pos.y - GEAR - geoid) * 3.281) + ' ft';
+  $('hdg').textContent = pad(Math.round(((-eul.y * 180 / Math.PI) % 360 + 360) % 360) % 360) + '°';
+  $('vs').textContent = Math.round(S.vel.y * 196.85 / 10) * 10 + ' ft/min';
+  $('thr').textContent = Math.round(S.thr * 100) + '%';
+  $('gasbar').style.width = S.thr * 100 + '%';
+  $('warn').style.display = stalled ? 'block' : 'none';
+  if (audio) {
+    const t = audio.ctx.currentTime;
+    audio.o.frequency.setTargetAtTime(55 + S.thr * 95, t, 0.1);
+    audio.g.gain.setTargetAtTime(muted || S.paused ? 0 : 0.04 + S.thr * 0.07, t, 0.1);
+  }
+}
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (airport) {
+    if (!S.paused) { for (let i = 0; i < 3 && !S.crashed; i++) step(dt / 3); recentre(); }
+    fwd.set(0, 0, -1).applyQuaternion(S.q); up.set(0, 1, 0).applyQuaternion(S.q); right.set(1, 0, 0).applyQuaternion(S.q);
+    placeModel(); updateCamera(S.paused ? 1 : dt); hud();
+  }
+  viewer.resize(); viewer.render();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+showOverlay('Vliegsim', 'Kies een luchthaven. Geef vol gas met W, en trek bij zo\'n 65 knopen de neus op met ↓.', true);
+})().catch(err => {
+  document.getElementById('text').textContent = 'De wereld kon niet laden: ' + err.message;
+  console.error(err);
+});
+</script>
+</body>
+</html>
