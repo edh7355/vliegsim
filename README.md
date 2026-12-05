@@ -10,9 +10,10 @@ Een vluchtsimulator in je browser, boven de echte wereld: satellietbeelden, echt
 - `←` / `→`: rollen
 - `A` / `D`: roer, en sturen op de grond
 - `B`: remmen
-- `C`: camera (achter / cockpit)
+- `C` of `1`–`5`: camera (cockpit, achter, vrij, toren, zijkant). Vrije camera: slepen om te draaien, scrollen om te zoomen.
 - `P`: pauze
-- `M`: geluid
+- `E`: motor aan/uit
+- `M`: geluid aan/uit (staat eerst uit)
 - `R`: opnieuw
 - `L`: luchthaven kiezen
 
