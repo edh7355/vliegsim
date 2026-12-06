@@ -1437,9 +1437,21 @@ function sampleGround(now) {
     if (Number.isFinite(c.height) && g !== undefined) offGoal = Math.max(0, c.height - g);
   }).catch(() => {}).finally(() => { sampling = false; });
 }
-let last = performance.now();
+let last = performance.now(), ema = 16, slow = 0, fast = 0, tooSlowAt = 9;
+function keepSmooth(ms) { // a computer that can't keep up draws fewer pixels (down to 60%); when it is quick again, back to full sharpness
+  if (loading || S.paused || ms > 500) { slow = fast = 0; return; }
+  ema += (ms - ema) * 0.05; // the frame time, smoothed over about 20 frames
+  slow = ema > 40 ? slow + ms / 1000 : 0; fast = ema < 22 ? fast + ms / 1000 : 0;
+  const rs = viewer.resolutionScale;
+  if (slow > 3 && rs > 0.65) { tooSlowAt = rs; viewer.resolutionScale = +(rs - 0.1).toFixed(1); slow = 0; }
+  else if (rs < 1) { // up again; to the size that was too slow before only after a smooth minute
+    const careful = rs + 0.15 > tooSlowAt;
+    if (fast > (careful ? 60 : 8)) { viewer.resolutionScale = +(rs + 0.1).toFixed(1); fast = 0; if (careful) tooSlowAt = 9; }
+  }
+}
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const ms = now - last, dt = Math.min(0.05, ms / 1000); last = now;
+  keepSmooth(ms);
   if (airport) {
     sampleGround(now); groundOff += S.ground ? clamp(offGoal - groundOff, -dt, dt) : offGoal - groundOff; // no jumps while rolling
     if (!S.paused) { for (let i = 0; i < 3 && !S.crashed; i++) step(dt / 3); recentre(); }
