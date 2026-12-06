@@ -890,7 +890,7 @@ function airbus(tex, variant) {
 
 // ---------- Boeing 787-style cockpit: yokes, two head-up displays, four big screens and a lower one ----------
 // Same origin and axes as the Airbus cockpits. Own drawing after the real aircraft, no logos.
-function boeing(tex) {
+function boeing(tex, o = {}) { // o.hud: where the head-up glass hangs, if not the drawn default
   const C = 0.6, R = 2 * C, G = new T.Group(), pickable = [];
   const panelM = mat('#454b52', 0.8, 0.05, true), shieldM = mat('#15171a', 0.95, 0, true), wallM = mat('#8f9296', 0.9, 0, true);
   const roofM = mat('#b0b2b4', 0.9, 0, true), trimM = mat('#383d43', 0.7, 0.1), bezelM = mat('#141619', 0.5, 0.2), blackM = mat('#0b0c0d', 0.6, 0.1);
@@ -943,13 +943,13 @@ function boeing(tex) {
 
   // main panel: four big landscape screens (PFD outside, map inside), standby in the middle, lower centre screen
   box(G, Rt - L - 0.06, 0.47, 0.03, panelM, C, -0.41, ZP);
-  const glass = [], own = {eicas: canvasTex(800, 600)};
+  const glass = [], shown = [], own = {eicas: canvasTex(800, 600)}; // shown: the live pictures, in du order
   const du = (map, asp, x, y, w, h, uv, parent = G, z = ZP) => {
     rbox(parent, w + 0.028, h + 0.028, 0.02, 0.006, bezelM, x, y, z + 0.02);
     screen(parent, canvasTex(4, 4, g => { g.fillStyle = '#000'; g.fillRect(0, 0, 4, 4); }), w, h, x, y, z + 0.031).userData.dark = true;
     const sw = Math.min(w, h * asp), s = screen(parent, map, sw, sw / asp, x, y, z + 0.032);
     if (uv) { const a = s.geometry.attributes.uv; for (let i = 0; i < 4; i++) a.setXY(i, uv[0] + a.getX(i) * (uv[2] - uv[0]), uv[1] + a.getY(i) * (uv[3] - uv[1])); }
-    glass.push(s);
+    glass.push(s); shown.push(s);
   };
   const W = 0.3, H = 0.225, ndUV = [0.29, 0, 1, 0.933];
   du(tex.pfd, 4 / 3, -0.16, -0.37, W, H); du(tex.mfd, 284 / 280, 0.17, -0.37, W, H, ndUV);
@@ -969,21 +969,22 @@ function boeing(tex) {
   cylZ(G, 0.016, 0.02, blackM, C + 0.02, -0.32, ZP + 0.025); // autobrake selector
 
   // head-up displays: a glass plate in front of each pilot's eyes, hanging from a box in the ceiling
-  const hudD = 0.32, hudW = 0.17, hudH = 0.13, hudC = document.createElement('canvas'); hudC.width = 512; hudC.height = 384;
+  const hud = o.hud || {xs: [0, R], y: 0, d: 0.32, w: 0.17, h: 0.13}, hudD = hud.d, hudW = hud.w, hudH = hud.h, hudPics = [];
+  const hudC = document.createElement('canvas'); hudC.height = 384; hudC.width = Math.round(384 * hudW / hudH);
   const hudTex = new T.CanvasTexture(hudC), hudPPD = hudC.height / (2 * Math.atan(hudH / 2 / hudD) * 180 / Math.PI);
   const hudM = new T.MeshBasicMaterial({map: hudTex, transparent: true, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false});
   const combM = new T.MeshStandardMaterial({color: '#bfe6cf', transparent: true, opacity: 0.08, roughness: 0.05, side: T.DoubleSide, depthWrite: false});
-  for (const x of [0, R]) {
-    const h = new T.Group(); G.add(h);
+  for (const x of hud.xs) {
+    const h = new T.Group(); h.position.y = hud.y; G.add(h);
     rbox(h, 0.2, 0.08, 0.26, 0.015, trimM, x, 0.38, -0.12);                // the projector in the ceiling
     for (const s of [-1, 1]) beam(h, V(x + s * (hudW / 2 + 0.006), 0.36, -0.22), V(x + s * (hudW / 2 + 0.006), hudH / 2 + 0.01, -hudD), 0.008, 0.008, trimM);
     add(h, new T.PlaneGeometry(hudW, hudH), combM, x, 0, -hudD).userData.lit = true;
     beam(h, V(x - hudW / 2 - 0.006, hudH / 2, -hudD), V(x + hudW / 2 + 0.006, hudH / 2, -hudD), 0.012, 0.012, blackM); // frame top
-    add(h, new T.PlaneGeometry(hudW, hudH), hudM, x, 0, -hudD + 0.002).userData.lit = true;
+    const pic = add(h, new T.PlaneGeometry(hudW, hudH), hudM, x, 0, -hudD + 0.002); pic.userData.lit = true; hudPics.push(pic);
     hitBox(h, pickable, hudW, 0.03, 0.02, x, hudH / 2, -hudD, 'hud', 'Head-up display');
   }
   const drawHUD = d => { // conformal: the horizon lies where the real one is, seen through the glass
-    const g = hudC.getContext('2d'), w = 512, h = 384, P = hudPPD, grn = '#4dff7a';
+    const g = hudC.getContext('2d'), w = hudC.width, h = hudC.height, P = hudPPD, grn = '#4dff7a';
     g.clearRect(0, 0, w, h); g.strokeStyle = g.fillStyle = grn; g.lineWidth = 2.5; g.font = '600 20px ui-monospace, Menlo, monospace'; g.textBaseline = 'middle';
     g.save(); g.beginPath(); g.rect(40, 30, w - 80, h - 70); g.clip();
     g.translate(w / 2, h / 2); g.rotate(d.bank); g.translate(0, d.pitch * P);
@@ -1128,7 +1129,7 @@ function boeing(tex) {
 
   let shownHdg = -1, eicasAt = 0;
   return {
-    group: G, seat: -C, pickable, shadow: 2.3, sunAt: V(C, -0.45, -0.5),
+    group: G, seat: -C, pickable, shown, hudPics, lamps, ov, ovFaces: sws.map(s => s.f), shadow: 2.3, sunAt: V(C, -0.45, -0.5),
     update(v) {
       const blink = v.time % 1 < 0.6;
       for (const m of lamps) { const on = (m.userData.kind === 'w' ? v.flashW : v.flashC) && blink; const map = on ? m.userData.on : m.userData.off; if (m.material.map !== map) { m.material.map = map; m.material.needsUpdate = true; } }
@@ -1186,6 +1187,53 @@ function a320(tex) {
   return cp;
 }
 
-const BUILDERS = {kingair: kingAir, cabin, airbus, boeing, a320};
+// ---------- 787 with a real flight deck: "Boeing 787 Dreamliner Cockpit" by ElijahPD7000 (sketchfab.com, CC BY 4.0) ----------
+// models/B787-cockpit.glb is that model without its stray parts, SketchUp back faces and HUD print, coloured (it had no textures).
+// The drawn 787 cockpit shows until it has loaded; after that only its live pictures, HUD symbols and click areas stay.
+const B787 = {eye: V(-0.46, 1.24, -1.18), // the captain's eye in model metres (three.js axes), in line with his HUD glass
+  n: [V(0, 0.259, 0.966), V(0, 0.94, 0.342)], // the main panel's screens, the forward pedestal's screen
+  screens: [[-0.5745, 0.6895, -2.071, 0], [-0.2285, 0.6895, -2.071, 0], [0.226, 0.6895, -2.071, 0], [0.5715, 0.6895, -2.071, 0],
+    [0.001, 0.769, -2.09, 0, 0.67], [-0.0035, 0.509, -1.906, 1]], // x, y, z of each centre, plane, scale; in boeing()'s du order
+  hud: {xs: [0, 0.92], y: 0, d: 0.415, w: 0.31, h: 0.18},
+  picks: {thr: [0, 1.57, 0.6], flaps: [0.085, 1.5, 0.555], cond: [-0.012, 1.485, 0.52], park: [-0.165, 1.516, 0.48], gear: [0.025, 2.07, 0.63]}, // Blender axes (x, fwd, up)
+  lamps: [[-0.8, 2.02, 0.86], [-0.74, 2.02, 0.86], [0.74, 2.02, 0.86], [0.8, 2.02, 0.86]]}; // master warning / caution, both sides
+const rel787 = ([x, y, z]) => V(x, z, -y).sub(B787.eye); // a point in the model's Blender axes, in cockpit axes
+function b787(tex) {
+  const cp = boeing(tex, {hud: B787.hud}), turn = [];
+  const loader = new T.GLTFLoader(), draco = new T.DRACOLoader();
+  draco.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/draco/gltf/'); loader.setDRACOLoader(draco);
+  loader.load('models/B787-cockpit.glb', g => {
+    const stay = new Set([...cp.shown, ...cp.hudPics, ...cp.lamps, ...cp.ovFaces]);
+    cp.group.traverse(o => { if (o.isMesh && o.visible && !stay.has(o)) o.visible = false; });
+    const m = g.scene; m.position.copy(B787.eye).negate();
+    let i = 0; m.traverse(o => {
+      if (!o.isMesh) return;
+      const glass = o.material.transparent; o.castShadow = !glass; o.receiveShadow = true; if (glass) o.material.depthWrite = false;
+      keep('b787-' + i++, o.material);
+    });
+    cp.group.add(m); cp.group.updateMatrixWorld(true);
+    cp.shown.forEach((s, k) => { // onto the model's screens
+      const [x, y, z, p, sc = 1.03] = B787.screens[k], n = B787.n[p];
+      cp.group.add(s); s.position.set(x, y, z).sub(B787.eye).addScaledVector(n, 0.003);
+      s.rotation.set(-Math.atan2(n.y, n.z), 0, 0); s.scale.setScalar(sc);
+    });
+    for (const o of cp.pickable) { const p = B787.picks[o.userData.pick]; if (p) { cp.group.add(o); o.position.copy(rel787(p)); o.rotation.set(0, 0, 0); } }
+    const lampHits = cp.pickable.filter(o => /^m[wc]$/.test(o.userData.pick)); // made right after each lamp, so in the same order
+    cp.lamps.forEach((m, k) => { for (const o of [m, lampHits[k]]) { cp.group.add(o); o.position.copy(rel787(B787.lamps[k])); o.rotation.set(-0.3, 0, 0); } });
+    cp.ov.position.set(0.46, 0.256, 0.117); cp.ov.rotation.set(-0.512, 0, 0); // the light and power buttons onto the front of the model's overhead panel
+    for (const side of 'LR') { // the column tilts about its foot, the wheel turns about its hub
+      const col = m.getObjectByName('col' + side), yoke = m.getObjectByName('yoke' + side); if (!col || !yoke) continue;
+      const cb = new T.Box3().setFromObject(col), yc = new T.Box3().setFromObject(yoke).getCenter(V()), cpv = new T.Group(), ypv = new T.Group();
+      col.parent.add(cpv); cpv.position.copy(col.parent.worldToLocal(V((cb.min.x + cb.max.x) / 2, cb.min.y, (cb.min.z + cb.max.z) / 2)));
+      cpv.updateMatrixWorld(true); cpv.attach(col); cpv.add(ypv); ypv.position.copy(cpv.worldToLocal(yc)); ypv.updateMatrixWorld(true); ypv.attach(yoke);
+      turn.push([cpv, ypv]);
+    }
+  });
+  const update = cp.update;
+  cp.update = v => { update(v); for (const [c, y] of turn) { c.rotation.x = v.ctlP * 0.18; y.rotation.z = v.ctlR * 1.2; } };
+  return cp;
+}
+
+const BUILDERS = {kingair: kingAir, cabin, airbus, boeing, a320, b787};
 window.Cockpit = {create: (canvas, screens) => new Layer(canvas, screens), types: Object.keys(BUILDERS)};
 })();
