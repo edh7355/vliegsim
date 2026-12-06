@@ -152,7 +152,8 @@ async function tryPhoto() {
     const U = (type, value) => ({type, value});
     t.customShader = new Cesium.CustomShader({uniforms: {u_anchor: U(Cesium.UniformType.VEC3, new Cesium.Cartesian3()), u_east: U(Cesium.UniformType.VEC3, new Cesium.Cartesian3()),
       u_north: U(Cesium.UniformType.VEC3, new Cesium.Cartesian3()), u_wind: U(Cesium.UniformType.VEC2, new Cesium.Cartesian2()),
-      u_cover: U(Cesium.UniformType.FLOAT, 0), u_base: U(Cesium.UniformType.FLOAT, 1000)},
+      u_cover: U(Cesium.UniformType.FLOAT, 0), u_base: U(Cesium.UniformType.FLOAT, 1000),
+      u_lamp: U(Cesium.UniformType.VEC3, new Cesium.Cartesian3()), u_lampDir: U(Cesium.UniformType.VEC3, new Cesium.Cartesian3(1, 0, 0)), u_lampOn: U(Cesium.UniformType.FLOAT, 0)},
       fragmentShaderText: CLOUD_NOISE + `float hash13(vec3 q) { q = fract(q * 0.1031); q += dot(q, q.zyx + 31.32); return fract((q.x + q.y) * q.z); }
     void fragmentMain(FragmentInput fsInput, inout czm_modelMaterial material) {
       vec3 p = fsInput.attributes.positionWC, base = material.diffuse;
@@ -172,6 +173,12 @@ async function tryPhoto() {
         material.diffuse *= 1.0 - 0.6 * smoothstep(0.2, 0.7, c) * smoothstep(0.02, 0.15, y);
       }
       vec3 haze = mix(vec3(0.002, 0.0025, 0.004), mix(vec3(0.52, 0.36, 0.25), vec3(0.60, 0.67, 0.78), warm), clamp(0.25 + 5.0 * y, 0.0, 1.0));
+      // the plane's landing and taxi lights: a bright pool on the runway ahead, in the dark
+      if (u_lampOn > 0.0 && y < 0.15) {
+        vec3 L = p - u_lamp;
+        float d2 = max(dot(L, L), 1.0), spot = smoothstep(0.955, 0.996, dot(L, u_lampDir) * inversesqrt(d2));
+        material.diffuse += base * vec3(1.0, 0.95, 0.86) * min(u_lampOn * spot * spot * 12000.0 / max(d2, 600.0), 1.8) * (1.0 - smoothstep(0.0, 0.15, y));
+      }
       material.diffuse = mix(material.diffuse, haze, f);
       // at night the towns light up: streets and squares (grey, not green or red) get orange street lamps
       float night = 1.0 - smoothstep(-0.1, 0.02, y);
@@ -438,11 +445,18 @@ function anchorClouds(lon, lat, ground) { // the clouds hang over the land, not 
   cloudBase = ground;
 }
 anchorClouds(4.5, 50.9, 80);
+const lampP = new Cesium.Cartesian3(), lampD = new Cesium.Cartesian3();
 function shadowUniforms(now) {
   Cesium.Cartesian2.fromElements(now * 0.006, now * 0.002, cWind);
   if (!photo) return;
   const cs = photo.customShader, cov = [0, 0.52, 0.74][weather];
   cs.setUniform('u_anchor', cloudAnchor); cs.setUniform('u_east', cE); cs.setUniform('u_north', cN); cs.setUniform('u_wind', cWind);
+  const lamp = powered() ? sw.land + 0.5 * sw.taxi * (gearPos > 0.95 ? 1 : 0) : 0; // the lights sit low on the wings and the nose gear
+  cs.setUniform('u_lampOn', lamp);
+  if (lamp) {
+    cs.setUniform('u_lamp', Cesium.Cartesian3.clone(toC3(toECEF(w1.copy(S.pos).addScaledVector(fwd, 0.25 * plane.len).addScaledVector(up, -0.6), w2)), lampP));
+    cs.setUniform('u_lampDir', Cesium.Cartesian3.clone(toC3(w1.copy(fwd).multiplyScalar(0.995).addScaledVector(up, -0.1).applyMatrix4(B).normalize()), lampD)); // a little down
+  }
   cs.setUniform('u_cover', cov); cs.setUniform('u_base', cloudBase + (weather === 2 ? 900 : 1200));
 }
 const cloudFX = scene.postProcessStages.add(new Cesium.PostProcessStageComposite({inputPreviousStageTexture: false, stages: [
@@ -814,6 +828,13 @@ function keepAboveGround(v, margin) {
     carto.height = gh + margin; const c = Cesium.Cartographic.toCartesian(carto, ell, c3); v.set(c.x, c.y, c.z);
   }
 }
+let jolt = 0, joltWas = true, joltVy = 0;
+function shakeAt(dt) { // small head movements, in radians
+  if (S.paused) return 0;
+  if (S.ground && !joltWas && joltVy < -0.3) jolt = clamp(-joltVy / 3, 0.15, 1) * 0.02;
+  joltWas = S.ground; joltVy = S.vel.y; jolt *= Math.exp(-dt * 6);
+  return (S.ground ? clamp(Math.hypot(S.vel.x, S.vel.z) / 70, 0, 1) * 0.003 : 0.0004) + jolt;
+}
 function updateCamera(dt) {
   const cam = viewer.camera;
   toECEF(S.pos, planeE);
@@ -823,7 +844,8 @@ function updateCamera(dt) {
     const cab = camMode === 5, at = cab ? plane.cabin.at : plane.eye;
     const seat = CP.use(cab ? 'cabin:' + plane.cabin.type : plane.cockpit || 'kingair').seat; // the left seat, metres from the centreline
     toECEF(tmp.copy(S.pos).addScaledVector(up, at[1]).addScaledVector(fwd, at[0]).addScaledVector(right, seat), camE);
-    headQ.setFromEuler(headE.set(headPitch, headYaw, 0, 'YXZ')).premultiply(S.q);
+    const k = shakeAt(dt), t = performance.now() / 1000;
+    headQ.setFromEuler(headE.set(headPitch + k * (0.6 * Math.sin(t * 37) + 0.4 * Math.sin(t * 61.3)), headYaw + k * 0.4 * Math.sin(t * 43.7), 0, 'YXZ')).premultiply(S.q);
     dir.set(0, 0, -1).applyQuaternion(headQ).applyMatrix4(B);
     cup.set(0, 1, 0).applyQuaternion(headQ).applyMatrix4(B);
   } else if (camMode === 1) {   // chase: smooth, behind and above
