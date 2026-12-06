@@ -720,7 +720,7 @@ function airbus(tex, variant) {
 
   // the main panel and its screens
   box(G, Rt - L - 0.06, 0.47, 0.03, panelM, C, -0.41, ZP);
-  const glass = [], ndUV = [0.29, 0, 1, 0.933]; // the map part of the moving-map picture
+  const glass = [], shown = [], ndUV = [0.29, 0, 1, 0.933]; // the map part of the moving-map picture
   const pic = (kind, w, h) => { // [texture, aspect, uv] for a screen kind
     if (kind === 'pfd') return [tex.pfd, 4 / 3];
     if (kind === 'nd') return [tex.mfd, 284 / 280, ndUV];
@@ -741,7 +741,7 @@ function airbus(tex, variant) {
     const [map, asp, uv] = pic(kind), sw = Math.min(w, h * asp), sh = sw / asp;
     const s = screen(G, map, sw, sh, x, kind === 'pfd' && h > w ? y + (h - sh) / 2 : y, ZP + 0.032);
     if (uv) { const a = s.geometry.attributes.uv; for (let i = 0; i < 4; i++) a.setXY(i, uv[0] + a.getX(i) * (uv[2] - uv[0]), uv[1] + a.getY(i) * (uv[3] - uv[1])); }
-    glass.push(s); back.userData.dark = true;
+    glass.push(s); back.userData.dark = true; shown.push({back, pic: s});
   }
 
   // landing gear lever with its three green lamps, right of the middle screens
@@ -860,7 +860,7 @@ function airbus(tex, variant) {
 
   let shownHdg = -1, ewdAt = 0;
   return {
-    group: G, seat: -C, pickable, shadow: 2.3, sunAt: V(C, -0.45, -0.5),
+    group: G, seat: -C, pickable, shown, shadow: 2.3, sunAt: V(C, -0.45, -0.5),
     update(v) {
       const blink = v.time % 1 < 0.6;
       for (const m of lamps) { const on = (m.userData.kind === 'w' ? v.flashW : v.flashC) && blink; const map = on ? m.userData.on : m.userData.off; if (m.material.map !== map) { m.material.map = map; m.material.needsUpdate = true; } }
@@ -1151,6 +1151,41 @@ function boeing(tex) {
   };
 }
 
-const BUILDERS = {kingair: kingAir, cabin, airbus, boeing};
+// ---------- A320 with a real flight deck: "A320 Cockpit 2" by davidmarton1987 (sketchfab.com, CC BY 4.0) ----------
+// models/A320-cockpit.glb is that model (a whole A320 at 1:4.1) cut down to the flight deck and Draco-compressed.
+// The drawn A320 cockpit shows until it has loaded; after that only its live screens and click areas stay.
+const A320 = {S: 4.1, eye: V(-0.125, 0.175, 0.6), // model units to metres; the captain's eye in model units
+  n: V(0, 0.28, 0.96), d: 0.4098, // the plane all six screens lie on (n·p = d), a little behind the panel's face
+  screens: [[-0.1504, 0.0827], [-0.0962, 0.0827], [0.0029, 0.0823], [0.0026, 0.0371], [0.0949, 0.0827], [0.1491, 0.0827]], // x, y of each centre, in AIRBUS.a320 order
+  sticks: ['Object_61', 'Object_63']};
+function a320(tex) {
+  const cp = airbus(tex, 'a320'), sticks = [];
+  const loader = new T.GLTFLoader(), draco = new T.DRACOLoader();
+  draco.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/draco/gltf/'); loader.setDRACOLoader(draco);
+  loader.load('models/A320-cockpit.glb', g => {
+    const stay = new Set(cp.shown.flatMap(s => [s.back, s.pic]));
+    cp.group.traverse(o => { if (o.isMesh && o.visible && !stay.has(o)) o.visible = false; });
+    const m = g.scene, S = A320.S; m.scale.setScalar(S); m.position.copy(A320.eye).multiplyScalar(-S);
+    let i = 0; m.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; keep('a320-' + i++, o.material); } });
+    cp.group.add(m); cp.group.updateMatrixWorld(true);
+    const tilt = -Math.atan2(A320.n.y, A320.n.z);
+    cp.shown.forEach(({back, pic}, k) => { // onto the model's screens; the bigger black back fills the recess, the panel hides the rest
+      const [x, y] = A320.screens[k], c = V(x, y, (A320.d - A320.n.y * y) / A320.n.z).sub(A320.eye).multiplyScalar(S);
+      back.position.copy(c).addScaledVector(A320.n, 0.0012).addScaledVector(V(0, A320.n.z, -A320.n.y), -0.01); back.scale.set(1.1, 1.3, 1);
+      pic.position.copy(c).addScaledVector(A320.n, 0.0025);
+      back.rotation.x = pic.rotation.x = tilt;
+    });
+    for (const name of A320.sticks) { // turn about the bottom of each sidestick
+      const o = m.getObjectByName(name); if (!o) continue;
+      const b = new T.Box3().setFromObject(o), p = new T.Group(); o.parent.add(p);
+      p.position.copy(o.parent.worldToLocal(V((b.min.x + b.max.x) / 2, b.min.y, (b.min.z + b.max.z) / 2))); p.attach(o); sticks.push(p);
+    }
+  });
+  const update = cp.update;
+  cp.update = v => { update(v); for (const p of sticks) p.rotation.set(v.ctlP * 0.28, 0, v.ctlR * 0.28); };
+  return cp;
+}
+
+const BUILDERS = {kingair: kingAir, cabin, airbus, boeing, a320};
 window.Cockpit = {create: (canvas, screens) => new Layer(canvas, screens), types: Object.keys(BUILDERS)};
 })();
