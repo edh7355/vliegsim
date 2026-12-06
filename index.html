@@ -831,14 +831,35 @@ function keepAboveGround(v, margin) {
     carto.height = gh + margin; const c = Cesium.Cartographic.toCartesian(carto, ell, c3); v.set(c.x, c.y, c.z);
   }
 }
-let jolt = 0, joltWas = true, joltVy = 0;
+const smokeImg = (() => { // a soft round puff
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  r.addColorStop(0, 'rgba(255,255,255,0.8)'); r.addColorStop(0.45, 'rgba(255,255,255,0.4)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 64, 64); return c;
+})();
+function tyreSmoke(hit) { // where the main wheels touch: just behind the physics point, on both sides
+  const day = clamp((sunLocal(tmp).y + 0.05) / 0.2, 0, 1), k = 0.27 + 0.6 * day, a = 0.15 + 0.3 * hit, track = 0.09 * plane.len;
+  for (const side of [-1, 1]) {
+    const at = toECEF(w1.copy(S.pos).addScaledVector(fwd, -0.04 * plane.len).addScaledVector(right, side * track).addScaledVector(up, -GEAR), w2);
+    const ps = scene.primitives.add(new Cesium.ParticleSystem({
+      image: smokeImg, sizeInMeters: true, imageSize: new Cesium.Cartesian2(2 + 0.03 * plane.len, 2 + 0.03 * plane.len),
+      startColor: new Cesium.Color(k, k, k, a), endColor: new Cesium.Color(k, k, k, 0), startScale: 1, endScale: 6,
+      minimumParticleLife: 1.5, maximumParticleLife: 3.5, minimumSpeed: 0.5, maximumSpeed: 3,
+      emissionRate: 0, bursts: [new Cesium.ParticleBurst({time: 0, minimum: 18, maximum: 26})], lifetime: 0.3, loop: false,
+      emitter: new Cesium.SphereEmitter(0.8), modelMatrix: Cesium.Transforms.eastNorthUpToFixedFrame(toC3(at)),
+    }));
+    setTimeout(() => scene.primitives.remove(ps), 5000);
+  }
+}
+let jolt = 0, joltWas = true, joltVy = 0, shake = 0;
 function shakeAt(dt) { // small head movements, in radians
   if (S.paused) return 0;
-  if (S.ground && !joltWas && joltVy < -0.3) jolt = clamp(-joltVy / 3, 0.15, 1) * 0.02;
+  if (S.ground && !joltWas && joltVy < -0.3) { const hit = clamp(-joltVy / 3, 0.15, 1); jolt = hit * 0.02; if (Math.hypot(S.vel.x, S.vel.z) > 25) tyreSmoke(hit); }
   joltWas = S.ground; joltVy = S.vel.y; jolt *= Math.exp(-dt * 6);
   return (S.ground ? clamp(Math.hypot(S.vel.x, S.vel.z) / 70, 0, 1) * 0.003 : 0.0004) + jolt;
 }
 function updateCamera(dt) {
+  shake = shakeAt(dt); // every view: it also notices the touchdown
   const cam = viewer.camera;
   toECEF(S.pos, planeE);
   hf.set(fwd.x, 0, fwd.z).normalize(); hr.set(-hf.z, 0, hf.x); // level forward and right
@@ -847,7 +868,7 @@ function updateCamera(dt) {
     const cab = camMode === 5, at = cab ? plane.cabin.at : plane.eye;
     const seat = CP.use(cab ? 'cabin:' + plane.cabin.type : plane.cockpit || 'kingair').seat; // the left seat, metres from the centreline
     toECEF(tmp.copy(S.pos).addScaledVector(up, at[1]).addScaledVector(fwd, at[0]).addScaledVector(right, seat), camE);
-    const k = shakeAt(dt), t = performance.now() / 1000;
+    const k = shake, t = performance.now() / 1000;
     headQ.setFromEuler(headE.set(headPitch + k * (0.6 * Math.sin(t * 37) + 0.4 * Math.sin(t * 61.3)), headYaw + k * 0.4 * Math.sin(t * 43.7), 0, 'YXZ')).premultiply(S.q);
     dir.set(0, 0, -1).applyQuaternion(headQ).applyMatrix4(B);
     cup.set(0, 1, 0).applyQuaternion(headQ).applyMatrix4(B);
