@@ -888,6 +888,269 @@ function airbus(tex, variant) {
   };
 }
 
-const BUILDERS = {kingair: kingAir, cabin, airbus};
+// ---------- Boeing 787-style cockpit: yokes, two head-up displays, four big screens and a lower one ----------
+// Same origin and axes as the Airbus cockpits. Own drawing after the real aircraft, no logos.
+function boeing(tex) {
+  const C = 0.6, R = 2 * C, G = new T.Group(), pickable = [];
+  const panelM = mat('#454b52', 0.8, 0.05, true), shieldM = mat('#15171a', 0.95, 0, true), wallM = mat('#8f9296', 0.9, 0, true);
+  const roofM = mat('#b0b2b4', 0.9, 0, true), trimM = mat('#383d43', 0.7, 0.1), bezelM = mat('#141619', 0.5, 0.2), blackM = mat('#0b0c0d', 0.6, 0.1);
+  const seatM = mat('#5f4f40', 0.7, 0, true), carpetM = mat('#2b2e32', 1, 0, true), metalM = mat('#b9bec4', 0.3, 0.9), gripM = mat('#1b1d20', 0.55, 0.05);
+  const ZP = -0.82, L = -0.5, Rt = R + 0.5;
+
+  // side walls with their windows, headliner and floor
+  const wall = roundedPath(new T.Shape(), [[-0.95, -1.12], [1.1, -1.12], [1.1, -0.1], [0.66, 0.38], [-0.95, 0.42]], 0.02);
+  wall.holes.push(roundedPath(new T.Path(), [[0.02, -0.12], [0.94, -0.12], [0.62, 0.28], [0.02, 0.28]], 0.06));
+  wall.holes.push(roundedPath(new T.Path(), [[-0.8, -0.08], [-0.12, -0.08], [-0.12, 0.24], [-0.8, 0.24]], 0.06));
+  const wallG = new T.ExtrudeGeometry(wall, {depth: 0.03, bevelEnabled: true, bevelSize: 0.008, bevelThickness: 0.008, bevelSegments: 2});
+  for (const x of [L - 0.02, Rt + 0.02]) { const w = add(G, wallG, wallM, x, 0, 0); w.rotation.y = Math.PI / 2; }
+  box(G, Rt - L + 0.1, 0.03, 1.5, roofM, C, 0.43, 0.15);
+  box(G, Rt - L + 0.1, 0.03, 2.0, carpetM, C, -1.1, -0.1);
+
+  // windscreen: the 787's two big front panes, thin posts
+  const topZ = -0.64, botZ = -1.06, midZ = -1.2;
+  beam(G, V(L, 0.38, topZ + 0.02), V(Rt, 0.38, topZ + 0.02), 0.06, 0.06, trimM);
+  beam(G, V(C, -0.1, midZ), V(C, 0.38, topZ - 0.04), 0.04, 0.035, trimM);
+  for (const x of [L + 0.02, Rt - 0.02]) beam(G, V(x, -0.1, botZ), V(x, 0.36, topZ), 0.06, 0.05, trimM);
+  beam(G, V(L, -0.098, botZ), V(C, -0.098, midZ), 0.02, 0.04, trimM);
+  beam(G, V(C, -0.098, midZ), V(Rt, -0.098, botZ), 0.02, 0.04, trimM);
+  const glassM = new T.MeshStandardMaterial({color: '#c4d8e4', transparent: true, opacity: 0.06, roughness: 0.04, metalness: 0, envMapIntensity: envNow, side: T.DoubleSide, depthWrite: false});
+  const pane = pts => { const g = new T.BufferGeometry().setFromPoints(pts); g.setIndex([0, 1, 2, 0, 2, 3]); g.computeVertexNormals(); add(G, g, glassM).userData.lit = true; };
+  pane([V(L, -0.098, botZ), V(C, -0.098, midZ), V(C, 0.38, topZ - 0.04), V(L, 0.38, topZ)]);
+  pane([V(C, -0.098, midZ), V(Rt, -0.098, botZ), V(Rt, 0.38, topZ), V(C, 0.38, topZ - 0.04)]);
+
+  // glareshield: mode control panel (autopilot) in the middle, EFIS panels and master lamps at each side
+  const hood = roundedPath(new T.Shape(), [[L + 0.03, 0.8], [Rt - 0.03, 0.8], [Rt - 0.03, 1.02], [C, 1.16], [L + 0.03, 1.02]], 0.03);
+  const hoodM = add(G, new T.ExtrudeGeometry(hood, {depth: 0.03, bevelEnabled: true, bevelSize: 0.008, bevelThickness: 0.008, bevelSegments: 3}), shieldM, 0, -0.135, 0);
+  hoodM.rotation.x = -Math.PI / 2;
+  box(G, Rt - L - 0.06, 0.07, 0.03, shieldM, C, -0.165, ZP + 0.035);
+  const mcpC = document.createElement('canvas'); mcpC.width = 1400; mcpC.height = 120;
+  const mcpTex = new T.CanvasTexture(mcpC); mcpTex.encoding = T.sRGBEncoding;
+  rbox(G, 0.72, 0.062, 0.014, 0.004, mat('#5b636b', 0.7, 0.1), C, -0.165, ZP + 0.052);
+  screen(G, mcpTex, 0.7, 0.06, C, -0.165, ZP + 0.0605);
+  for (const x of [0.07, R - 0.07]) { // EFIS control panels: two knobs and a row of keys
+    rbox(G, 0.16, 0.055, 0.012, 0.004, mat('#5b636b', 0.7, 0.1), x, -0.165, ZP + 0.052);
+    for (const dx of [-0.05, 0.05]) cylZ(G, 0.011, 0.016, blackM, x + dx, -0.165, ZP + 0.065);
+    for (let i = 0; i < 4; i++) box(G, 0.014, 0.008, 0.006, mat('#d8dadc', 0.6), x - 0.021 + i * 0.014, -0.15, ZP + 0.06);
+  }
+  const lamps = [];
+  for (const [x, kind] of [[-0.3, 'w'], [-0.24, 'c'], [R + 0.24, 'w'], [R + 0.3, 'c']]) {
+    const off = lampFace(kind === 'w' ? 'ALARM' : 'OPGELET', kind === 'w' ? RED : AMBER, false);
+    const m = screen(G, off, 0.05, 0.022, x, -0.165, ZP + 0.0515);
+    m.userData = {kind, off, on: lampFace(kind === 'w' ? 'ALARM' : 'OPGELET', kind === 'w' ? RED : AMBER, true), lit: true};
+    lamps.push(m);
+    hitBox(G, pickable, 0.06, 0.035, 0.03, x, -0.165, ZP + 0.05, 'm' + kind, kind === 'w' ? 'Alarm (klik: gezien)' : 'Opgelet (klik: gezien)');
+  }
+
+  // main panel: four big landscape screens (PFD outside, map inside), standby in the middle, lower centre screen
+  box(G, Rt - L - 0.06, 0.47, 0.03, panelM, C, -0.41, ZP);
+  const glass = [], own = {eicas: canvasTex(800, 600)};
+  const du = (map, asp, x, y, w, h, uv, parent = G, z = ZP) => {
+    rbox(parent, w + 0.028, h + 0.028, 0.02, 0.006, bezelM, x, y, z + 0.02);
+    screen(parent, canvasTex(4, 4, g => { g.fillStyle = '#000'; g.fillRect(0, 0, 4, 4); }), w, h, x, y, z + 0.031).userData.dark = true;
+    const sw = Math.min(w, h * asp), s = screen(parent, map, sw, sw / asp, x, y, z + 0.032);
+    if (uv) { const a = s.geometry.attributes.uv; for (let i = 0; i < 4; i++) a.setXY(i, uv[0] + a.getX(i) * (uv[2] - uv[0]), uv[1] + a.getY(i) * (uv[3] - uv[1])); }
+    glass.push(s);
+  };
+  const W = 0.3, H = 0.225, ndUV = [0.29, 0, 1, 0.933];
+  du(tex.pfd, 4 / 3, -0.16, -0.37, W, H); du(tex.mfd, 284 / 280, 0.17, -0.37, W, H, ndUV);
+  du(tex.mfd, 284 / 280, R - 0.17, -0.37, W, H, ndUV); du(tex.pfd, 4 / 3, R + 0.16, -0.37, W, H);
+  du(tex.stby, 1, C - 0.13, -0.3, 0.09, 0.09);
+  const lc = new T.Group(); lc.position.set(C, -0.53, ZP + 0.06); lc.rotation.x = -0.25; G.add(lc);
+  du(own.eicas, 4 / 3, 0, 0, W, H, null, lc, -0.03); // engines and flaps (EICAS)
+
+  // landing gear lever right of the standby, with three green lamps
+  const gx = C + 0.17, gy = -0.33;
+  const gearPv = new T.Group(); gearPv.position.set(gx, gy, ZP + 0.03); G.add(gearPv);
+  cylZ(gearPv, 0.005, 0.05, metalM, 0, 0, 0.025);
+  add(gearPv, new T.CylinderGeometry(0.018, 0.018, 0.012, 20).rotateX(Math.PI / 2), mat('#e9ebed', 0.5), 0, 0, 0.055);
+  const gearLampM = new T.MeshBasicMaterial({color: '#0d2414'});
+  for (let i = 0; i < 3; i++) add(G, new T.CircleGeometry(0.007, 3), gearLampM, gx - 0.06 + (i % 2) * 0.02 - (i === 2 ? 0.01 : 0), gy + 0.06 - (i === 2 ? 0.02 : 0), ZP + 0.017).rotation.z = -Math.PI / 2;
+  hitBox(G, pickable, 0.05, 0.1, 0.08, gx, gy, ZP + 0.05, 'gear', 'Landingsgestel');
+  cylZ(G, 0.016, 0.02, blackM, C + 0.02, -0.32, ZP + 0.025); // autobrake selector
+
+  // head-up displays: a glass plate in front of each pilot's eyes, hanging from a box in the ceiling
+  const hudD = 0.32, hudW = 0.17, hudH = 0.13, hudC = document.createElement('canvas'); hudC.width = 512; hudC.height = 384;
+  const hudTex = new T.CanvasTexture(hudC), hudPPD = hudC.height / (2 * Math.atan(hudH / 2 / hudD) * 180 / Math.PI);
+  const hudM = new T.MeshBasicMaterial({map: hudTex, transparent: true, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false});
+  const combM = new T.MeshStandardMaterial({color: '#bfe6cf', transparent: true, opacity: 0.08, roughness: 0.05, side: T.DoubleSide, depthWrite: false});
+  for (const x of [0, R]) {
+    const h = new T.Group(); G.add(h);
+    rbox(h, 0.2, 0.08, 0.26, 0.015, trimM, x, 0.38, -0.12);                // the projector in the ceiling
+    for (const s of [-1, 1]) beam(h, V(x + s * (hudW / 2 + 0.006), 0.36, -0.22), V(x + s * (hudW / 2 + 0.006), hudH / 2 + 0.01, -hudD), 0.008, 0.008, trimM);
+    add(h, new T.PlaneGeometry(hudW, hudH), combM, x, 0, -hudD).userData.lit = true;
+    beam(h, V(x - hudW / 2 - 0.006, hudH / 2, -hudD), V(x + hudW / 2 + 0.006, hudH / 2, -hudD), 0.012, 0.012, blackM); // frame top
+    add(h, new T.PlaneGeometry(hudW, hudH), hudM, x, 0, -hudD + 0.002).userData.lit = true;
+    hitBox(h, pickable, hudW, 0.03, 0.02, x, hudH / 2, -hudD, 'hud', 'Head-up display');
+  }
+  const drawHUD = d => { // conformal: the horizon lies where the real one is, seen through the glass
+    const g = hudC.getContext('2d'), w = 512, h = 384, P = hudPPD, grn = '#4dff7a';
+    g.clearRect(0, 0, w, h); g.strokeStyle = g.fillStyle = grn; g.lineWidth = 2.5; g.font = '600 20px ui-monospace, Menlo, monospace'; g.textBaseline = 'middle';
+    g.save(); g.beginPath(); g.rect(40, 30, w - 80, h - 70); g.clip();
+    g.translate(w / 2, h / 2); g.rotate(d.bank); g.translate(0, d.pitch * P);
+    g.beginPath(); g.moveTo(-400, 0); g.lineTo(-40, 0); g.moveTo(40, 0); g.lineTo(400, 0); g.stroke();
+    for (let p = -20; p <= 20; p += 5) {
+      if (!p) continue;
+      const y = -p * P; g.setLineDash(p < 0 ? [10, 7] : []);
+      g.beginPath(); g.moveTo(-90, y + (p > 0 ? 8 : -8)); g.lineTo(-90, y); g.lineTo(-35, y); g.moveTo(35, y); g.lineTo(90, y); g.lineTo(90, y + (p > 0 ? 8 : -8)); g.stroke();
+      g.setLineDash([]); g.textAlign = 'right'; g.fillText(Math.abs(p), -98, y); g.textAlign = 'left'; g.fillText(Math.abs(p), 98, y);
+    }
+    g.restore();
+    g.beginPath(); g.arc(w / 2, h / 2, 8, 0, 7); g.moveTo(w / 2 - 30, h / 2); g.lineTo(w / 2 - 8, h / 2); g.moveTo(w / 2 + 8, h / 2); g.lineTo(w / 2 + 30, h / 2); g.moveTo(w / 2, h / 2 - 8); g.lineTo(w / 2, h / 2 - 18); g.stroke();
+    g.strokeRect(14, h / 2 - 16, 70, 32); g.strokeRect(w - 98, h / 2 - 16, 84, 32);
+    g.textAlign = 'center'; g.fillText(Math.round(d.kn), 49, h / 2); g.fillText(Math.round(d.ft), w - 56, h / 2);
+    g.fillText(String(Math.round(d.hdg) % 360).padStart(3, '0'), w / 2, h - 18); g.strokeRect(w / 2 - 30, h - 32, 60, 28);
+    g.fillText((d.vs >= 0 ? '+' : '') + Math.round(d.vs / 10) * 10, w - 56, h / 2 + 34);
+    hudTex.needsUpdate = true;
+  };
+
+  // overhead panel: push buttons with ON / OFF bars
+  const ov = new T.Group(); ov.position.set(C, 0.36, -0.28); ov.rotation.x = -0.32; G.add(ov);
+  rbox(ov, 0.8, 0.04, 0.62, 0.01, panelM, 0, 0, 0);
+  const btn = (name, on) => canvasTex(128, 112, g => {
+    g.fillStyle = '#3d4248'; g.fillRect(0, 0, 128, 112); label(g, name, 64, 22, name.length > 6 ? 18 : 22, '#e6e8ea', 700);
+    g.fillStyle = '#16181b'; g.fillRect(18, 44, 92, 58); g.strokeStyle = '#000'; g.lineWidth = 4; g.strokeRect(18, 44, 92, 58);
+    label(g, on ? 'ON' : 'OFF', 64, 73, 24, on ? '#e8f2ff' : '#f2b400', 800);
+  });
+  const sws = [];
+  [[['bat', 'BAT', 'Batterij'], ['genL', 'GEN L', 'Generator links'], ['genR', 'GEN R', 'Generator rechts'], ['avn', 'DISPLAYS', 'Avionica (de schermen)'], ['panel', 'PANEL', 'Paneelverlichting'], ['gordels', 'SEATBELT', 'Gordels-lampje in de cabine']],
+   [['land', 'LANDING', 'Landingslichten'], ['taxi', 'TAXI', 'Taxilicht'], ['nav', 'NAV', 'Navigatielichten'], ['beacon', 'BEACON', 'Zwaailicht'], ['strobe', 'STROBE', 'Flitslichten'], ['ruitL', 'WINDOW', 'Ruitverwarming']]]
+    .forEach((row, r) => row.forEach(([id, name, tip], i) => {
+      const x = -0.3 + i * 0.12, z = -0.26 + r * 0.09, on = btn(name, true), off = btn(name, false);
+      const f = add(ov, new T.PlaneGeometry(0.05, 0.044), new T.MeshBasicMaterial({map: off, toneMapped: false}), x, -0.021, z);
+      f.rotation.x = Math.PI / 2; f.userData.lit = true;
+      hitBox(ov, pickable, 0.06, 0.03, 0.055, x, -0.02, z, id, tip);
+      sws.push({id, f, on, off});
+    }));
+  for (let i = 0; i < 30; i++) box(ov, 0.03, 0.004, 0.024, blackM, -0.33 + (i % 10) * 0.073, -0.021, 0.02 + Math.floor(i / 10) * 0.075);
+
+  // pedestal: keypads and cursor pads, two thrust levers, speed brake, flaps, fuel switches, parking brake
+  const ped = new T.Group(); ped.position.set(C, -0.66, -0.45); ped.rotation.x = 0.12; G.add(ped);
+  const pw = 0.42;
+  box(ped, pw, 0.03, 0.75, panelM, 0, 0, 0); box(ped, pw, 0.5, 0.75, trimM, 0, -0.26, 0.02);
+  for (const s of [-1, 1]) {
+    const k = canvasTex(256, 200, g => { // multifunction keypad: letters and numbers
+      g.fillStyle = '#3a3f45'; g.fillRect(0, 0, 256, 200);
+      for (let i = 0; i < 40; i++) { g.fillStyle = '#20232a'; g.fillRect(10 + (i % 8) * 30, 12 + Math.floor(i / 8) * 37, 26, 30); }
+    });
+    const m = add(ped, new T.PlaneGeometry(0.15, 0.115), new T.MeshStandardMaterial({map: k, roughness: 0.7}), s * 0.105, 0.016, -0.28); m.rotation.x = -Math.PI / 2;
+    rbox(ped, 0.1, 0.03, 0.1, 0.012, gripM, s * 0.13, 0.025, 0.27);          // cursor control: a palm rest
+    box(ped, 0.06, 0.003, 0.045, mat('#2c3036', 0.3, 0.2), s * 0.13, 0.041, 0.26); // and its touch pad
+  }
+  const lever = (x, len, knob) => { const pv = new T.Group(); pv.position.set(x, 0.02, -0.04); ped.add(pv); beam(pv, V(0, 0, 0), V(0, len, 0), 0.012, 0.012, metalM); knob(pv); return pv; };
+  const thrust = [-0.045, 0.045].map(x => lever(x, 0.15, p => { rbox(p, 0.05, 0.03, 0.04, 0.01, gripM, 0, 0.16, 0); box(p, 0.012, 0.01, 0.008, mat('#c9ccd0', 0.5), 0, 0.17, 0.02); }));
+  hitBox(ped, pickable, 0.16, 0.2, 0.12, 0, 0.1, -0.04, 'thr', 'Gashendels (W en S)');
+  const flapLever = lever(pw / 2 - 0.05, 0.1, p => { const k = rbox(p, 0.05, 0.016, 0.03, 0.006, mat('#e2e4e6', 0.5), 0, 0.105, 0); k.rotation.z = 0.15; });
+  hitBox(ped, pickable, 0.06, 0.14, 0.1, pw / 2 - 0.05, 0.07, -0.04, 'flaps', 'Flaps');
+  lever(-pw / 2 + 0.05, 0.09, p => rbox(p, 0.03, 0.03, 0.03, 0.006, mat('#7a7f86', 0.5), 0, 0.095, 0)); // speed brake
+  const masters = [];
+  for (const x of [-0.03, 0.03]) {
+    const pv = new T.Group(); pv.position.set(x, 0.02, 0.12); ped.add(pv);
+    beam(pv, V(0, 0, 0), V(0, 0.035, 0), 0.008, 0.008, metalM); rbox(pv, 0.016, 0.022, 0.016, 0.004, mat('#d6d8da', 0.5), 0, 0.042, 0);
+    masters.push(pv);
+  }
+  hitBox(ped, pickable, 0.1, 0.07, 0.06, 0, 0.04, 0.12, 'cond', 'Brandstofkranen (motoren aan/uit)');
+  const park = new T.Group(); park.position.set(-pw / 2 + 0.05, 0.02, 0.15); ped.add(park);
+  beam(park, V(0, 0, 0), V(0, 0.04, 0), 0.01, 0.01, metalM); rbox(park, 0.035, 0.012, 0.02, 0.004, mat('#c8302a', 0.6), 0, 0.045, 0);
+  hitBox(ped, pickable, 0.06, 0.06, 0.06, -pw / 2 + 0.05, 0.03, 0.15, 'park', 'Parkeerrem');
+
+  // control columns with Boeing-style yokes, side consoles with a tablet (EFB) and the tiller
+  const cols = [];
+  for (const x of [0, R]) {
+    const col = new T.Group(); col.position.set(x, -1.08, -0.56); G.add(col);
+    beam(col, V(0, 0, 0), V(0, 0.5, 0.02), 0.06, 0.06, trimM);
+    const yoke = new T.Group(); yoke.position.set(0, 0.52, 0.05); col.add(yoke);
+    rbox(yoke, 0.09, 0.07, 0.05, 0.015, trimM, 0, 0, 0);                      // the hub
+    beam(yoke, V(-0.13, 0, 0.01), V(0.13, 0, 0.01), 0.026, 0.024, gripM);       // the bar
+    for (const s of [-1, 1]) beam(yoke, V(s * 0.13, -0.005, 0.01), V(s * 0.15, 0.11, 0.01), 0.032, 0.03, gripM); // the horns
+    box(yoke, 0.05, 0.03, 0.006, mat('#d6d8da', 0.5), 0, 0.005, 0.03);           // the clip for the checklist
+    cols.push({col, yoke});
+  }
+  for (const sx of [L + 0.11, Rt - 0.11]) {
+    box(G, 0.17, 0.5, 0.75, trimM, sx, -0.86, -0.3); box(G, 0.17, 0.02, 0.75, panelM, sx, -0.6, -0.3);
+  }
+  add(G, new T.TorusGeometry(0.035, 0.008, 8, 20).rotateX(Math.PI / 2), gripM, L + 0.11, -0.585, -0.55);
+  const efb = canvasTex(400, 300, g => { // a taxi chart on the tablet by the side window
+    g.fillStyle = '#f4f2ec'; g.fillRect(0, 0, 400, 300); g.strokeStyle = '#2b2b2b'; g.lineWidth = 14;
+    g.beginPath(); g.moveTo(30, 230); g.lineTo(370, 120); g.moveTo(60, 60); g.lineTo(330, 270); g.stroke();
+    g.strokeStyle = '#e8c14a'; g.lineWidth = 3; g.beginPath(); g.moveTo(20, 170); g.lineTo(380, 170); g.moveTo(200, 20); g.lineTo(200, 290); g.stroke();
+    label(g, 'TAXIKAART', 90, 22, 20, '#2b2b2b', 700);
+  });
+  for (const [x, ry] of [[L + 0.04, Math.PI / 2], [Rt - 0.04, -Math.PI / 2]]) {
+    rbox(G, 0.012, 0.17, 0.22, 0.008, bezelM, x, -0.3, -0.25);
+    const e = screen(G, efb, 0.2, 0.15, x + (ry > 0 ? 0.007 : -0.007), -0.3, -0.25); e.rotation.y = ry; glass.push(e);
+  }
+
+  // rudder pedals, seats, panel flood light
+  const pedals = [];
+  box(G, Rt - L - 0.06, 0.5, 0.03, trimM, C, -0.88, ZP - 0.2);
+  for (const cx of [0, R]) for (const s of [-1, 1]) {
+    const pg = new T.Group(); pg.position.set(cx + s * 0.1, -1.0, -0.85); G.add(pg);
+    const p = rbox(pg, 0.08, 0.16, 0.02, 0.008, gripM, 0, 0, 0); p.rotation.x = -0.4;
+    pedals.push({pg, s});
+  }
+  for (const x of [0, R]) {
+    rbox(G, 0.52, 0.12, 0.52, 0.04, seatM, x, -0.7, 0.18);
+    const back = rbox(G, 0.52, 0.72, 0.12, 0.05, seatM, x, -0.28, 0.48); back.rotation.x = 0.14;
+    rbox(G, 0.28, 0.17, 0.1, 0.04, seatM, x, 0.15, 0.56);
+  }
+  const flood = new T.PointLight(0xffe2bd, 0, 2.2, 2); flood.position.set(C, 0.2, -0.5); G.add(flood);
+
+  // EICAS: two round N1 dials with their number in a box, flaps, gear and fuel beside
+  const eG = own.eicas.image.getContext('2d');
+  const drawEICAS = v => {
+    const g = eG, n1 = (v.engineOn ? Math.max(0.2, v.n1 || 0) : v.n1 || 0) * 100;
+    g.fillStyle = '#000'; g.fillRect(0, 0, 800, 600); g.lineCap = 'round';
+    for (const cx of [130, 340]) {
+      const cy = 160, r = 85, a0 = Math.PI, a1 = Math.PI * 2.1, a = a0 + (a1 - a0) * Math.min(n1, 110) / 110;
+      g.fillStyle = 'rgba(255,255,255,.12)'; g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, r, a0, a); g.fill();
+      g.strokeStyle = '#e8e8e8'; g.lineWidth = 4; g.beginPath(); g.arc(cx, cy, r, a0, a1); g.stroke();
+      g.strokeStyle = '#e03030'; g.beginPath(); g.arc(cx, cy, r, a0 + (a1 - a0) * 104 / 110, a1); g.stroke();
+      g.strokeStyle = '#fff'; g.lineWidth = 5; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r); g.stroke();
+      g.strokeStyle = '#e8e8e8'; g.lineWidth = 3; g.strokeRect(cx - 50, cy + 18, 100, 44); label(g, n1.toFixed(1), cx, cy + 41, 34, '#fff', 700);
+    }
+    label(g, 'N1', 235, 330, 30, '#5cf', 700);
+    label(g, 'FLAPS ' + ['OP', '5', '15', '20', '30'][Math.round(v.flap * 4)], 640, 120, 32, '#e8e8e8', 700);
+    label(g, 'GEAR', 600, 200, 30, '#5cf', 700); label(g, v.gearGreen ? 'DOWN' : v.gearRed ? 'TRANSIT' : 'UP', 700, 200, 30, v.gearGreen ? '#3f3' : v.gearRed ? AMBER : '#e8e8e8', 700);
+    label(g, 'BRANDSTOF', 640, 290, 28, '#5cf', 700); label(g, '42 800 KG', 640, 335, 32, '#fff', 700);
+    if (!v.engineOn) label(g, 'MOTOREN UIT', 640, 470, 32, AMBER, 800);
+    own.eicas.needsUpdate = true;
+  };
+  const drawMCP = hdg => { // autopilot panel: speed, heading, vertical speed and altitude windows, mode keys
+    const g = mcpC.getContext('2d');
+    g.fillStyle = '#5b636b'; g.fillRect(0, 0, 1400, 120);
+    [['IAS/MACH', '250', 150], ['HEADING', String(hdg % 360).padStart(3, '0'), 560], ['VERT SPD', '    ', 900], ['ALTITUDE', '5000', 1230]].forEach(([k, val, x]) => {
+      label(g, k, x, 22, 18, '#eef0f2', 700); g.fillStyle = '#050505'; g.fillRect(x - 70, 38, 140, 52); label(g, val, x, 66, 40, '#f0f4f8', 600);
+    });
+    ['A/T', 'LNAV', 'VNAV', 'FLCH'].forEach((t, i) => { g.fillStyle = '#2a2e33'; g.fillRect(250 + i * 62, 50, 54, 36); label(g, t, 277 + i * 62, 68, 15, '#e6e8ea', 700); });
+    ['LOC', 'APP', 'A/P'].forEach((t, i) => { g.fillStyle = '#2a2e33'; g.fillRect(670 + i * 62, 50, 54, 36); label(g, t, 697 + i * 62, 68, 15, '#e6e8ea', 700); });
+    mcpTex.needsUpdate = true;
+  };
+
+  let shownHdg = -1, eicasAt = 0;
+  return {
+    group: G, seat: -C, pickable, shadow: 2.3, sunAt: V(C, -0.45, -0.5),
+    update(v) {
+      const blink = v.time % 1 < 0.6;
+      for (const m of lamps) { const on = (m.userData.kind === 'w' ? v.flashW : v.flashC) && blink; const map = on ? m.userData.on : m.userData.off; if (m.material.map !== map) { m.material.map = map; m.material.needsUpdate = true; } }
+      for (const {col, yoke} of cols) { col.rotation.x = v.ctlP * 0.18; yoke.rotation.z = v.ctlR * 1.2; }
+      for (const t of thrust) t.rotation.x = 0.4 - v.thr * 0.8;
+      for (const m of masters) m.rotation.x = v.engineOn ? -0.5 : 0.5;
+      flapLever.rotation.x = [-0.35, 0, 0.35][v.sw.flaps];
+      for (const {pg, s} of pedals) pg.position.z = -0.85 + s * 0.035 * v.ctlY;
+      for (const {id, f, on, off} of sws) { const map = v.sw[id] ? on : off; if (f.material.map !== map) { f.material.map = map; f.material.needsUpdate = true; } }
+      park.rotation.x = v.sw.park ? 0.6 : -0.2;
+      gearPv.position.y = v.sw.gear ? gy - 0.025 : gy + 0.025;
+      gearLampM.color.set(v.gearGreen ? '#46ff73' : v.gearRed ? '#ff4a3a' : '#0d2414');
+      for (const s of glass) s.material.color.setScalar(v.avionics ? 1 : 0);
+      flood.intensity = v.power && v.sw.panel ? 1.1 : 0;
+      const hudOn = v.avionics && v.sw.hud !== 0 && v.fd;
+      hudM.visible = !!hudOn; if (hudOn) drawHUD(v.fd);
+      if (v.avionics && v.time - eicasAt > 0.25) { eicasAt = v.time; drawEICAS(v); }
+      if (Math.round(v.hdg) !== shownHdg) { shownHdg = Math.round(v.hdg); drawMCP(shownHdg); }
+    },
+  };
+}
+
+const BUILDERS = {kingair: kingAir, cabin, airbus, boeing};
 window.Cockpit = {create: (canvas, screens) => new Layer(canvas, screens), types: Object.keys(BUILDERS)};
 })();
