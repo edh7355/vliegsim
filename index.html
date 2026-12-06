@@ -602,20 +602,24 @@ vec2 hash2(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, ve
 void main() {
   vec2 uv = v_textureCoordinates;
   vec3 c = texture(colorTexture, uv).rgb;
-  if (u_inside > 0.0 && u_rain > 0.0) { // drops on the glass: each one a tiny lens that shows the world upside down
+  if (u_inside > 0.0 && u_rain > 0.0) { // water on the glass: many small flat drops; in flight the airflow pulls them into short streaks
     vec2 asp = vec2(czm_viewport.z / czm_viewport.w, 1.0);
-    for (int L = 0; L < 2; L++) {
-      float n = L == 0 ? 13.0 : 22.0;
-      vec2 q = uv * asp * n;
-      q.y -= u_time * u_speed * (L == 0 ? 2.0 : 3.0); // in flight the airflow pushes them up the glass
+    float fly = smoothstep(0.15, 0.6, u_speed), tall = mix(1.0, 3.5, fly); // 0 standing still, 1 flying
+    c = mix(c, vec3(dot(c, vec3(0.3, 0.59, 0.11))), 0.12 * u_rain) * (1.0 - 0.04 * u_rain); // a thin film of water: a little greyer
+    for (int L = 0; L < 3; L++) {
+      float n = L == 0 ? 28.0 : (L == 1 ? 50.0 : 90.0);
+      vec2 q = uv * asp * n; q.y /= tall;                                  // taller cells in flight: the drops become streaks
+      q.y -= u_time * mix(-0.03, 1.6 + 0.6 * float(L), fly) * (1.0 + u_speed); // standing still they creep down, flying the air blows them up
       vec2 id = floor(q), h = hash2(id + float(L) * 17.0), dv = fract(q) - 0.5 - (h - 0.5) * 0.5;
-      float life = fract(u_time * (0.08 + 0.1 * h.y) + h.x); // a drop lands, stays a while, then runs off
-      float r = (0.1 + 0.12 * h.y) * smoothstep(0.0, 0.04, life) * (1.0 - smoothstep(0.75, 1.0, life)) * step(0.35, fract(h.x * 9.7));
-      float k = length(dv) / max(r, 1e-4);
+      float life = fract(u_time * (0.05 + 0.08 * h.y) + h.x);              // a drop lands, stays a while, then is gone
+      float r = (0.1 + 0.14 * h.y) * smoothstep(0.0, 0.05, life) * (1.0 - smoothstep(0.7, 1.0, life)) * step(0.4, fract(h.x * 9.7));
+      float a = atan(dv.y, dv.x), k = length(dv) / max(r, 1e-4) * (1.0 + 0.14 * sin(a * 3.0 + h.x * 6.28) + 0.08 * sin(a * 5.0 + h.y * 6.28)); // not quite round
       if (k < 1.0) {
-        vec3 seen = texture(colorTexture, clamp(uv - dv / (n * asp) * 2.2 * (1.2 - k * k), 0.0, 1.0)).rgb;
-        c = mix(seen * 1.08, c * 0.6, smoothstep(0.75, 1.0, k) * 0.7 * u_rain); // the dark rim
-        c += vec3(0.8) * u_rain * 0.35 * smoothstep(0.3, 0.0, length(dv / r - vec2(-0.3, 0.35))); // a small highlight
+        vec2 off = dv / (n * asp) * vec2(1.0, tall) * 0.9 * (1.0 - k * k);   // a flat lens: a small, bright, slightly bent view
+        vec3 seen = texture(colorTexture, clamp(uv - off, 0.0, 1.0)).rgb * 1.06;
+        float edge = smoothstep(0.7, 1.0, k);
+        c = mix(c, mix(seen, c * 0.82, edge * 0.5), u_rain * (1.0 - edge * 0.4));
+        c += vec3(0.9) * u_rain * 0.12 * smoothstep(0.25, 0.0, length(dv / r - vec2(-0.25, 0.3)));
       }
     }
   }
