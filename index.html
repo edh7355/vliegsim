@@ -72,7 +72,7 @@ body.nokeys:not(.cockpit) #keyhint{display:block}
   Cockpit: slepen om rond te kijken, scrollen om in te zoomen, klik op schakelaars, <kbd>1</kbd> kijkt weer recht vooruit<br>
   <kbd>G</kbd> landingsgestel &nbsp; <kbd>F</kbd> flaps uit, <kbd>Shift</kbd>+<kbd>F</kbd> flaps in &nbsp; <kbd>Shift</kbd>+<kbd>B</kbd> parkeerrem<br>
   <kbd>E</kbd> motor aan/uit &nbsp; <kbd>M</kbd> geluid aan/uit (start uit) &nbsp; <kbd>V</kbd> ander toestel<br>
-  <kbd>K</kbd> wolken &nbsp; <kbd>P</kbd> pauze &nbsp; <kbd>R</kbd> opnieuw &nbsp; <kbd>L</kbd> luchthaven &nbsp; <kbd>H</kbd> deze uitleg verbergen
+  <kbd>K</kbd> wolken &nbsp; <kbd>T</kbd> tijd van de dag &nbsp; <kbd>P</kbd> pauze &nbsp; <kbd>R</kbd> opnieuw &nbsp; <kbd>L</kbd> luchthaven &nbsp; <kbd>H</kbd> deze uitleg verbergen
 </div>
 <div id="keyhint" class="glass"><kbd>H</kbd> toetsen</div>
 <div id="flash" class="glass" hidden></div>
@@ -328,7 +328,7 @@ function updateRunways(now) {
   }
   const night = clamp((0.12 - sunLocal(tmp).y) / 0.08, 0, 1);
   scene.shadowMap.enabled = sunLocal(tmp).y > 0.02; scene.shadowMap.darkness = [0.55, 0.62, 0.8][weather]; // under a grey sky the plane's shadow is faint
-  scene.postProcessStages.bloom.enabled = sunLocal(tmp).y < -0.04; // by day it would make the clouds glow
+  scene.postProcessStages.bloom.enabled = scene.moon.show = sunLocal(tmp).y < -0.04; // by day the glow would light up the clouds, and the moon would be a dark disc
   const rab = Math.floor((now / 500) % 1 * 20); // the rabbit runs in twice a second
   for (const rw of runways) {
     if (!rw.ready) continue;
@@ -584,6 +584,26 @@ function setCam(m) {
 
 let keysAuto = true, flashT = 0;
 function flash(text) { const f = $('flash'); f.textContent = text; f.hidden = false; clearTimeout(flashT); flashT = setTimeout(() => { f.hidden = true; }, 1800); }
+// ---------- time of day (T): from the sun's real path over the airport today, so it works in every season ----------
+const TIJD = ['Middag', 'Zonsondergang', 'Nacht', 'Ochtend'];
+let tijd = localStorage.tijd === undefined ? -1 : +localStorage.tijd; // -1: as before, 15:00 UTC
+function setTijd() {
+  if (tijd < 0 || !airport) return;
+  const day = new Date(); day.setUTCHours(12, 0, 0, 0);
+  const noonMs = day.getTime() - airport.lon / 15 * 3600e3, MIN = 60e3, sin = d => Math.sin(d * Math.PI / 180);
+  const el = ms => { viewer.clock.currentTime = Cesium.JulianDate.fromDate(new Date(ms), viewer.clock.currentTime); return sunLocal(tmp).y; };
+  let top = -2, high = noonMs;
+  for (let m = -120; m <= 120; m += 10) { const y = el(noonMs + m * MIN); if (y > top) { top = y; high = noonMs + m * MIN; } } // midday: the sun at its highest
+  let at = high;
+  if (tijd === 3) { // morning: the sun 10° up (lower in deep winter)
+    const goal = Math.min(sin(10), 0.6 * top);
+    for (let m = -720; m <= 0; m += 5) if (el(high + m * MIN) >= goal) { at = high + m * MIN; break; }
+  } else if (tijd > 0) { // sunset: the sun 3° above the horizon, going down; night: two hours after it set
+    const goal = tijd === 1 ? sin(3) : 0;
+    for (let m = 0; m <= 720; m += 5) if (el(high + m * MIN) <= goal) { at = high + m * MIN + (tijd === 2 ? 120 * MIN : 0); break; }
+  }
+  el(at);
+}
 async function start(ap) {
   if (keysAuto) setTimeout(() => { if (keysAuto) document.body.classList.add('nokeys'); }, 30000);
   airport = ap; loading = true; S.paused = true; S.crashed = false;
@@ -598,7 +618,7 @@ async function start(ap) {
   anchorClouds(lon, lat, h);
   geoid = h - ap.ft * 0.3048; // terrain heights are above the ellipsoid; the HUD shows feet above sea level
   Cesium.Cartesian3.fromDegrees(lon, lat, h + GEAR, ell, P);
-  setFrame(P);
+  setFrame(P); setTijd();
   S.pos.set(0, h + GEAR, 0); S.vel.set(0, 0, 0); S.thr = 0; S.gam = 0; lastGround = h; n1 = 0.62;
   sw.gear = 1; sw.flaps = 0; sw.park = 0; gearPos = 1; flap = 0; sw.panel = sunLocal(tmp).y < 0.12 ? 1 : 0; // panel lights on at dusk
   S.q.setFromAxisAngle(new V3(0, 1, 0), -h0);
@@ -628,6 +648,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyF' && !e.repeat) sw.flaps = Math.max(0, Math.min(2, sw.flaps + (e.shiftKey ? -1 : 1)));
   if (e.code === 'KeyB' && e.shiftKey && !e.repeat) sw.park ^= 1;
   if (e.code === 'KeyV' && !e.repeat) loadPlane((pi + 1) % PLANES.length);
+  if (e.code === 'KeyT' && !e.repeat) { tijd = (tijd + 1) % TIJD.length; localStorage.tijd = tijd; setTijd(); flash(TIJD[tijd]); }
   if (e.code === 'KeyK' && !e.repeat) { weather = (weather + 1) % 3; localStorage.weather = weather; flash(WEATHER[weather]); }
   if (e.code === 'KeyH' && !e.repeat) { keysAuto = false; document.body.classList.toggle('nokeys'); }
   if (e.code === 'KeyM') muted = !muted; // updateSound fades it in or out
