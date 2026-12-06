@@ -35,6 +35,12 @@ button{font:700 16px Figtree,system-ui;color:#08223a;background:#fff;border:0;bo
 #choices button{background:rgba(255,255,255,.14);color:#fff;border-radius:12px;text-align:left;display:flex;justify-content:space-between;gap:12px}
 #choices button small{opacity:.7;font-weight:500}
 #choices button:hover{background:rgba(255,255,255,.24)}
+body.menu #hud,body.menu #keys,body.menu #keyhint{display:none}
+#prefs{display:grid;gap:8px;margin-top:16px}
+.seg{display:flex;gap:3px;padding:3px;border-radius:12px;background:rgba(255,255,255,.08)}
+.seg button{flex:1 1 0;min-width:0;min-height:34px;padding:6px 2px;font:600 12.5px Figtree,system-ui;color:#fff;background:transparent;border-radius:9px;white-space:nowrap}
+.seg button:hover{background:rgba(255,255,255,.14)}
+.seg button.on{background:rgba(255,255,255,.92);color:#08223a}
 button:focus-visible{outline:3px solid #3ddc84;outline-offset:3px}
 #credits{position:fixed;top:6px;right:10px;max-width:60vw;font-size:11px;opacity:.8;text-align:right}
 /* cockpit: a 3D cockpit (cockpits.js) drawn on a see-through canvas over the world */
@@ -84,6 +90,7 @@ body.nokeys:not(.cockpit) #keyhint{display:block}
     <p id="text">De wereld wordt geladen…</p>
     <button id="go" hidden>Opnieuw</button>
     <div id="choices"></div>
+    <div id="prefs"><div class="seg" id="segW" role="group" aria-label="Weer"></div><div class="seg" id="segT" role="group" aria-label="Tijd van de dag"></div></div>
   </div>
 </div>
 <script>window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.148.1/Build/Cesium/';</script>
@@ -711,8 +718,8 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyF' && !e.repeat) sw.flaps = Math.max(0, Math.min(2, sw.flaps + (e.shiftKey ? -1 : 1)));
   if (e.code === 'KeyB' && e.shiftKey && !e.repeat) sw.park ^= 1;
   if (e.code === 'KeyV' && !e.repeat) loadPlane((pi + 1) % PLANES.length);
-  if (e.code === 'KeyT' && !e.repeat) { tijd = (tijd + 1) % TIJD.length; localStorage.tijd = tijd; setTijd(); flash(TIJD[tijd]); }
-  if (e.code === 'KeyK' && !e.repeat) { weather = (weather + 1) % WEATHER.length; localStorage.weather = weather; flash(WEATHER[weather]); }
+  if (e.code === 'KeyT' && !e.repeat) { tijd = (tijd + 1) % TIJD.length; localStorage.tijd = tijd; setTijd(); flash(TIJD[tijd]); prefButtons(); }
+  if (e.code === 'KeyK' && !e.repeat) { weather = (weather + 1) % WEATHER.length; localStorage.weather = weather; flash(WEATHER[weather]); prefButtons(); }
   if (e.code === 'KeyH' && !e.repeat) { keysAuto = false; document.body.classList.toggle('nokeys'); }
   if (e.code === 'KeyM') muted = !muted; // updateSound fades it in or out
   if (e.code === 'KeyP' && !S.crashed && !loading && $('overlay').style.display === 'none') S.paused = !S.paused;
@@ -847,10 +854,19 @@ $('choices').addEventListener('click', e => {
   startAudio(); start(AIRPORTS[+b.dataset.i]);
 });
 $('go').addEventListener('click', () => { startAudio(); if (airport && !loading) start(airport); });
-function hideOverlay() { $('overlay').style.display = 'none'; S.paused = false; }
+function hideOverlay() { $('overlay').style.display = 'none'; S.paused = false; document.body.classList.remove('menu'); }
+function prefButtons() { // the menu's weather and time-of-day choices (the same as K and T)
+  const row = (el, names, now, pick) => el.replaceChildren(...names.map((n, i) => {
+    const b = document.createElement('button'); b.textContent = n; b.className = now === i ? 'on' : ''; b.setAttribute('aria-pressed', now === i);
+    b.onclick = () => { pick(i); prefButtons(); }; return b;
+  }));
+  row($('segW'), WEATHER, weather, i => { weather = i; localStorage.weather = i; });
+  row($('segT'), TIJD, tijd, i => { tijd = i; localStorage.tijd = i; setTijd(); });
+}
+prefButtons(); document.body.classList.add('menu'); // the first menu is up while the world loads
 function showOverlay(title, text, menu, retry = false) {
   $('title').textContent = title; $('text').textContent = text;
-  $('choices').hidden = !menu; $('go').hidden = !retry;
+  $('choices').hidden = $('prefs').hidden = !menu; $('go').hidden = !retry; document.body.classList.add('menu');
   $('overlay').style.display = 'grid'; S.paused = true;
   (retry ? $('go') : $('choices').querySelector('button'))?.focus();
 }
