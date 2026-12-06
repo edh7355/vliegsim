@@ -1521,8 +1521,9 @@ function hud(dt) {
   $('thr').textContent = engineOn ? Math.round(S.thr * 100) + '%' : 'Motor uit';
   $('gasbar').style.width = S.thr * 100 + '%';
   { // the plane gets darker after sunset too (by day the sun is 2x white); its own lights stay bright
-    const k = clamp(0.25 + 4 * sunLocal(tmp).y, 0.1, 1), sun = rainy() ? 0.35 : 2; // under rain clouds no direct sun, only the grey sky light
-    model.lightColor = Cesium.Cartesian3.fromElements(sun * k, sun * k, sun * k, lightCol);
+    const e = sunLocal(tmp).y, k = clamp(0.25 + 4 * e, 0.1, 1), sun = rainy() ? 0.35 : 2; // under rain clouds no direct sun, only the grey sky light
+    const w = rainy() ? 1 : clamp(e / 0.3, 0, 1); // a low sun shines golden on the paint
+    model.lightColor = Cesium.Cartesian3.fromElements(sun * k, sun * k * (0.8 + 0.2 * w), sun * k * (0.62 + 0.38 * w), lightCol);
     model.imageBasedLighting.imageBasedLightingFactor = Cesium.Cartesian2.fromElements(k, k, iblF);
   }
   $('cfg').textContent = (gearPos > 0.999 ? 'uit' : gearPos < 0.001 ? 'in' : '…') + ' · ' + ['op', 'nadering', 'landing'][sw.flaps];
