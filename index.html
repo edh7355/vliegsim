@@ -286,7 +286,7 @@ const PLANES = [
   {name: 'A350-900', url: 'models/A350.glb', cockpit: 'airbus:a350', scale: 1, eye: [29.0, 4.6], len: 66.8, cabin: {type: 'a350', at: [1.5, 4.5], hw: 3.0}, lights: {tip: [-13.1, 32, 7], tail: [-34.3, 4.5], top: 7, bottom: 1, land: [3, 6, 1.1], nose: [27.97, -0.2]}},
   {name: 'A380-800', url: 'models/A380.glb', cockpit: 'airbus:a380', scale: 1, eye: [27.8, 6.7], len: 72.7, cabin: {type: 'a380', at: [2.0, 5.0], hw: 3.6}, lights: {tip: [-19.2, 39.6, 6.9], tail: [-40.2, 7.2], top: 10.46, bottom: 1, land: [3, 7, 1.4], nose: [27.5, -0.15]}},
   // the 787 has its own Boeing cockpit (cockpits.js: boeing); its cabin is the A350's, which has the same 3-3-3 rows
-  {name: '787-8 ANA', url: 'models/B787.glb', cockpit: 'boeing', fm: FM.b787, scale: 1, eye: [25.7, 4.75], len: 56.7, cabin: {type: 'a350', at: [1.5, 4.85], hw: 3.0}, lights: {tip: [-8.0, 27.6, 6.4], tail: [-28.4, 6.1], top: 7.28, bottom: 1.13, land: [3, 5.5, 1.5], nose: [22.8, -0.2]}},
+  {name: '787-8 ANA', url: 'models/B787.glb', cockpit: 'b787', fm: FM.b787, scale: 1, eye: [25.7, 4.75], len: 56.7, cabin: {type: 'a350', at: [1.5, 4.85], hw: 3.0}, lights: {tip: [-8.0, 27.6, 6.4], tail: [-28.4, 6.1], top: 7.28, bottom: 1.13, land: [3, 5.5, 1.5], nose: [22.8, -0.2]}},
 ];
 let pi = Math.min(+localStorage.plane || 0, PLANES.length - 1), plane = PLANES[pi], model = null;
 async function loadPlane(i) {
