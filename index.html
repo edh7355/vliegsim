@@ -123,6 +123,7 @@ scene.screenSpaceCameraController.enableInputs = false;
 globe.depthTestAgainstTerrain = true;
 scene.moon.show = false; // drawn as a dark disc in daylight
 Object.assign(scene.postProcessStages.bloom.uniforms, {contrast: 119, brightness: -0.4, sigma: 2.5, delta: 1.2, stepSize: 1.2}); // a soft glow around lights, at night only
+Object.assign(scene.shadowMap, {softShadows: true, darkness: 0.55, maximumDistance: 1200, size: 2048}); // the plane's own shadow on the runway, sharp up close (on while the sun is up)
 // the sky, haze and ground light follow the real sun: sunset colours, and a dark starry sky at night
 globe.enableLighting = true; globe.dynamicAtmosphereLightingFromSun = true;
 globe.lightingFadeOutDistance = 1; globe.lightingFadeInDistance = 2; // light the ground by the sun even close up (Cesium only does it from space)
@@ -193,6 +194,7 @@ async function tryPhoto() {
         material.diffuse += vec3(1.0, 0.52, 0.18) * glow * night * (1.0 - 0.7 * f);
       }
     }`});
+    t.shadows = Cesium.ShadowMode.RECEIVE_ONLY; // Google's buildings already carry their shadows in the photos; only the plane casts one
     photo = scene.primitives.add(t); photoGen++;
     // the terrain stays for the physics, but unseen: where it pokes through Google's world it would show unhazed patches
     globe.translucency.enabled = true; globe.translucency.frontFaceAlpha = globe.translucency.backFaceAlpha = 0;
@@ -325,6 +327,7 @@ function updateRunways(now) {
     for (const a of AIRPORTS) if (!a.rwLit && a.end && Cesium.Cartesian3.distance(cam, Cesium.Cartesian3.fromDegrees(a.lon, a.lat, a.ft * 0.3048, ell, c3)) < 40000) buildRunway(a);
   }
   const night = clamp((0.12 - sunLocal(tmp).y) / 0.08, 0, 1);
+  scene.shadowMap.enabled = sunLocal(tmp).y > 0.02;
   scene.postProcessStages.bloom.enabled = sunLocal(tmp).y < -0.04; // by day it would make the clouds glow
   const rab = Math.floor((now / 500) % 1 * 20); // the rabbit runs in twice a second
   for (const rw of runways) {
