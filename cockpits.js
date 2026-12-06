@@ -711,9 +711,230 @@ function cabin(tex, variant) {
 const AIRBUS = {
   a220: {C: 0.58, panel: '#33373c', eng: 2, mcdu: 2, name: 'A220', screens: [['pfd', -0.08, -0.37, 0.3, 0.21], ['nd', 0.25, -0.37, 0.3, 0.21], ['ewd', 0.58, -0.37, 0.3, 0.21], ['nd', 0.91, -0.37, 0.3, 0.21], ['pfd', 1.24, -0.37, 0.3, 0.21]]},
   a320: {C: 0.53, panel: '#5d6a76', eng: 2, mcdu: 2, name: 'A320', screens: [['pfd', -0.1, -0.37, 0.19, 0.19], ['nd', 0.13, -0.37, 0.19, 0.19], ['ewd', 0.53, -0.33, 0.19, 0.19], ['sd', 0.53, -0.555, 0.19, 0.19], ['nd', 0.93, -0.37, 0.19, 0.19], ['pfd', 1.16, -0.37, 0.19, 0.19]]},
-  a350: {C: 0.62, panel: '#3d4650', eng: 2, mcdu: 0, name: 'A350', screens: [['pfd', -0.1, -0.37, 0.33, 0.25], ['nd', 0.26, -0.37, 0.33, 0.25], ['ewd', 0.62, -0.37, 0.33, 0.25], ['nd', 0.98, -0.37, 0.33, 0.25], ['pfd', 1.34, -0.37, 0.33, 0.25]]},
+  a350: {C: 0.62, panel: '#3d4650', eng: 2, mcdu: 0, du: 1, name: 'A350', screens: [['pfd', -0.1, -0.37, 0.31, 0.233], ['nd', 0.26, -0.37, 0.31, 0.233], ['ewd', 0.62, -0.37, 0.31, 0.233], ['nd', 0.98, -0.37, 0.31, 0.233], ['pfd', 1.34, -0.37, 0.31, 0.233], ['sd', 0.62, -0.6, 0.31, 0.233]]},
   a380: {C: 0.62, panel: '#5d6a76', eng: 4, mcdu: 0, name: 'A380', screens: [['ois', -0.28, -0.38, 0.16, 0.21], ['pfd', -0.1, -0.38, 0.16, 0.21], ['nd', 0.08, -0.38, 0.16, 0.21], ['ewd', 0.62, -0.33, 0.16, 0.21], ['sd', 0.62, -0.565, 0.16, 0.21], ['nd', 1.16, -0.38, 0.16, 0.21], ['pfd', 1.34, -0.38, 0.16, 0.21], ['ois', 1.52, -0.38, 0.16, 0.21]]},
 };
+// ---------- Airbus display units (A350 style), drawn from the flight data the page passes in (v.fd) ----------
+// Colours after the real Airbus screens: green = actual values, cyan = selected or units, white = scales, amber = caution
+const DU = {g: '#3cf06e', c: '#3fe8ff', a: '#ffa31a', m: '#ff4cf2', y: '#ffe933', w: '#f4f6f8', tape: '#4c5259', line: '#8a9096'};
+const RAD = Math.PI / 180;
+function duT(g, s, x, y, px, col, al = 'center', wt = 600) {
+  g.font = `${wt} ${px}px "Arial Narrow", "Helvetica Neue", Arial, sans-serif`; g.fillStyle = col; g.textAlign = al; g.textBaseline = 'middle'; g.fillText(s, x, y);
+}
+function duL(g, pts, col, w = 2) { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); }
+const duClear = c => { const g = c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); g.lineCap = 'butt'; g.lineJoin = 'miter'; return g; };
+const isaT = ft => Math.max(-56.5, 15 - 1.98 * ft / 1000);
+const mach = (kn, ft) => kn / (661.5 * Math.sqrt((isaT(ft) + 273.15) / 288.15));
+const psi = ft => 14.696 * Math.pow(Math.max(0.1, 1 - 6.8756e-6 * ft), 5.2559);
+const n1pct = v => v.engineOn ? 19 + Math.max(0, (v.n1 - 0.62) / 0.39) * 80 : Math.max(0, v.n1 / 0.62) * 19; // turbofan: idle ~19%
+
+// PFD in the upper part of the outer screens, the onboard information system (OIS) below it, as on the A350
+function duPFD(c, d, v) {
+  const g = duClear(c), cx = 450, cy = 290, ppd = 7.5;
+  // flight mode annunciator: five columns
+  for (const x of [200, 380, 560, 740]) duL(g, [[x, 8], [x, 66]], DU.line, 2);
+  const air = d.ft > 30;
+  [[v.engineOn ? 'SPEED' : '', DU.g, 100], [air ? (Math.abs(d.vs) > 300 ? 'V/S' : 'ALT') : '', DU.g, 290], [air ? 'HDG' : 'RWY', DU.g, 470], ['1FD2', DU.w, 880]]
+    .forEach(([t, col, x]) => t && duT(g, t, x, 24, 26, col));
+  if (v.engineOn) duT(g, 'A/THR', 880, 52, 24, DU.w);
+  // attitude: sky and ground in a box with curved top and bottom
+  g.save(); g.beginPath();
+  g.moveTo(cx - 165, cy - 150); g.quadraticCurveTo(cx, cy - 215, cx + 165, cy - 150); g.lineTo(cx + 165, cy + 150); g.quadraticCurveTo(cx, cy + 215, cx - 165, cy + 150); g.closePath(); g.clip();
+  g.translate(cx, cy); g.rotate(d.bank); g.translate(0, d.pitch * ppd);
+  g.fillStyle = '#2c93f0'; g.fillRect(-500, -2000, 1000, 2000); g.fillStyle = '#7b4518'; g.fillRect(-500, 0, 1000, 2000);
+  duL(g, [[-500, 0], [500, 0]], DU.w, 3);
+  for (let p = -30; p <= 30; p += 2.5) {
+    if (!p) continue; const y = -p * ppd, hw = p % 10 === 0 ? 55 : p % 5 === 0 ? 30 : 12;
+    duL(g, [[-hw, y], [hw, y]], DU.w, 2.5);
+    if (p % 10 === 0) { duT(g, String(Math.abs(p)), -hw - 22, y, 22, DU.w); duT(g, String(Math.abs(p)), hw + 22, y, 22, DU.w); }
+  }
+  g.restore();
+  // roll scale turns with the horizon; the yellow index and the sideslip trapezoid stay at the top
+  g.save(); g.translate(cx, cy); g.rotate(d.bank);
+  for (const a of [-45, -30, -20, -10, 10, 20, 30, 45]) { g.save(); g.rotate(a * RAD); duL(g, [[0, -205], [0, Math.abs(a) % 30 === 0 || Math.abs(a) === 45 ? -228 : -218]], DU.w, 3); g.restore(); }
+  g.fillStyle = DU.w; g.beginPath(); g.moveTo(0, -207); g.lineTo(-10, -226); g.lineTo(10, -226); g.fill();
+  g.restore();
+  g.fillStyle = DU.y; g.beginPath(); g.moveTo(cx, cy - 203); g.lineTo(cx - 11, cy - 186); g.lineTo(cx + 11, cy - 186); g.fill();
+  const sl = Math.max(-1, Math.min(1, d.slip || 0)) * 22; g.fillRect(cx - 13 + sl, cy - 183, 26, 6);
+  // the aircraft symbol: yellow with a black edge
+  const sym = (x, y, w, h) => { g.fillStyle = '#000'; g.fillRect(x - 3, y - 3, w + 6, h + 6); g.fillStyle = DU.y; g.fillRect(x, y, w, h); };
+  sym(cx - 150, cy - 4, 80, 8); sym(cx - 78, cy - 4, 8, 26); sym(cx + 70, cy - 4, 80, 8); sym(cx + 70, cy - 4, 8, 26); sym(cx - 6, cy - 6, 12, 12);
+  // speed tape
+  const sx = 40, sw = 110, ppk = 4.6, kn = Math.max(30, d.kn);
+  g.save(); g.beginPath(); g.rect(sx, cy - 200, sw, 400); g.clip(); g.fillStyle = DU.tape; g.fillRect(sx, cy - 200, sw, 400);
+  for (let s = Math.floor((kn - 50) / 10) * 10; s <= kn + 50; s += 10) {
+    if (s < 30) continue; const y = cy - (s - kn) * ppk;
+    duL(g, [[sx + sw - 18, y], [sx + sw, y]], DU.w, 2.5);
+    if (s % 20 === 0) duT(g, String(s).padStart(3, '0'), sx + sw - 30, y, 26, DU.w, 'right');
+  }
+  if (kn + 45 > 340) { const y = cy - (340 - kn) * ppk; for (let k = 0; y - k * 16 > cy - 210; k++) { g.fillStyle = k % 2 ? '#000' : '#e2332b'; g.fillRect(sx + sw - 10, y - (k + 1) * 16, 10, 16); } }
+  g.restore();
+  duL(g, [[sx - 6, cy], [sx + sw + 14, cy]], DU.y, 4);
+  g.fillStyle = DU.y; g.beginPath(); g.moveTo(sx + sw + 2, cy); g.lineTo(sx + sw + 18, cy - 10); g.lineTo(sx + sw + 18, cy + 10); g.fill();
+  const M = mach(d.kn, d.ft); if (M > 0.5) duT(g, '.' + String(Math.round(M * 100)).padStart(2, '0'), sx + 30, cy + 228, 26, DU.g);
+  // altitude tape with the readout window, and the vertical speed scale beside it
+  const ax = 690, aw = 92, ppf = 0.34, ft = d.ft;
+  g.save(); g.beginPath(); g.rect(ax, cy - 200, aw, 400); g.clip(); g.fillStyle = DU.tape; g.fillRect(ax, cy - 200, aw, 400);
+  for (let a = Math.floor((ft - 700) / 100) * 100; a <= ft + 700; a += 100) {
+    const y = cy - (a - ft) * ppf; duL(g, [[ax, y], [ax + 14, y]], DU.w, 2.5);
+    if (a % 500 === 0) duT(g, String(Math.round(a / 100)).padStart(3, '0'), ax + 22, y, 24, DU.w, 'left');
+  }
+  g.restore();
+  g.fillStyle = '#000'; g.fillRect(ax + 8, cy - 28, 112, 56); g.strokeStyle = DU.y; g.lineWidth = 3; g.strokeRect(ax + 8, cy - 28, 112, 56);
+  const a100 = Math.floor(Math.max(0, ft) / 100), a20 = Math.floor((Math.max(0, ft) % 100) / 20) * 20;
+  duT(g, String(a100), ax + 84, cy + 1, 36, DU.g, 'right'); duT(g, String(a20).padStart(2, '0'), ax + 88, cy + 1, 26, DU.g, 'left');
+  duT(g, 'QNH', ax + 18, cy + 228, 24, DU.c, 'left'); duT(g, '1013', ax + 76, cy + 228, 26, DU.c, 'left');
+  const vx = 830, vsY = vs => { const a = Math.min(6000, Math.abs(vs)), y = a <= 1000 ? a * 0.07 : a <= 2000 ? 70 + (a - 1000) * 0.05 : 120 + (a - 2000) * 0.0125; return cy - Math.sign(vs) * y; };
+  g.fillStyle = DU.tape; g.beginPath(); g.moveTo(vx, cy - 175); g.lineTo(vx + 40, cy - 175); g.lineTo(vx + 60, cy - 60); g.lineTo(vx + 60, cy + 60); g.lineTo(vx + 40, cy + 175); g.lineTo(vx, cy + 175); g.fill();
+  for (const s of [-6000, -2000, -1000, -500, 500, 1000, 2000, 6000]) {
+    const y = vsY(s); duL(g, [[vx, y], [vx + (Math.abs(s) === 500 ? 8 : 14), y]], DU.w, 2.5);
+    if (Math.abs(s) >= 1000) duT(g, String(Math.abs(s) / 1000), vx + 24, y, 20, DU.w);
+  }
+  duL(g, [[vx, cy], [vx + 18, cy]], DU.y, 3);
+  const vy = vsY(d.vs), vcol = Math.abs(d.vs) > 6000 ? DU.a : DU.g;
+  duL(g, [[vx + 95, cy], [vx + 4, vy]], vcol, 4);
+  if (Math.abs(d.vs) > 200) { const s = String(Math.round(Math.abs(d.vs) / 100)); g.fillStyle = '#000'; g.fillRect(vx + 2, vy + (d.vs > 0 ? -34 : 6), 40, 28); duT(g, s, vx + 22, vy + (d.vs > 0 ? -20 : 20), 22, vcol); }
+  // heading tape under the attitude
+  const hy = 520, pxd = 7;
+  g.save(); g.beginPath(); g.rect(cx - 165, hy - 26, 330, 52); g.clip(); g.fillStyle = DU.tape; g.fillRect(cx - 165, hy - 26, 330, 52);
+  for (let a = Math.floor((d.hdg - 30) / 5) * 5; a <= d.hdg + 30; a += 5) {
+    const x = cx + (a - d.hdg) * pxd, n = ((a % 360) + 360) % 360;
+    duL(g, [[x, hy - 26], [x, hy - 26 + (n % 10 ? 9 : 16)]], DU.w, 2.5);
+    if (n % 10 === 0) duT(g, String(n / 10).padStart(2, '0'), x, hy + 6, n % 30 ? 22 : 28, DU.w);
+  }
+  let dt = ((d.trk - d.hdg + 540) % 360) - 180; dt = Math.max(-22, Math.min(22, dt));
+  g.fillStyle = DU.g; const tx = cx + dt * pxd; g.beginPath(); g.moveTo(tx, hy - 24); g.lineTo(tx - 7, hy - 14); g.lineTo(tx, hy - 4); g.lineTo(tx + 7, hy - 14); g.fill();
+  g.restore();
+  duL(g, [[cx, hy - 40], [cx, hy - 14]], DU.y, 4);
+  // OIS: tabs and the nearest airport
+  g.fillStyle = '#0f1317'; g.fillRect(0, 580, 1024, 188); duL(g, [[0, 580], [1024, 580]], '#2c343c', 3);
+  ['MENU', 'FLT OPS', 'AIRPORT', 'ACFT STATUS', 'MAILBOX'].forEach((t, i) => {
+    const x = 20 + i * 200; g.fillStyle = i === 2 ? '#2e5f86' : '#222a32'; g.fillRect(x, 596, 184, 46); duT(g, t, x + 92, 619, 22, DU.w, 'center', 500);
+  });
+  if (d.near) {
+    duT(g, d.near.a.id + '  ' + d.near.a.name, 30, 676, 26, DU.w, 'left', 500);
+    duT(g, 'RWY ' + d.near.a.rwy + '   ' + d.near.dist.toFixed(1) + ' NM   ' + String(Math.round(d.near.brg) % 360).padStart(3, '0') + '°   ELEV ' + d.near.a.ft + ' FT', 30, 720, 24, '#aeb6be', 'left', 500);
+  }
+}
+
+// navigation display, ARC mode: compass arc, the route to the nearest airport, other airports around
+function duND(c, d) {
+  const g = duClear(c), cx = 512, cy = 670, Rr = 520, rng = 40, ppn = Rr / rng, h = d.hdg * RAD, sh = Math.sin(h), ch = Math.cos(h);
+  const toMap = (lat, lon) => { const n = (lat - d.lat) * 60, e = (lon - d.lon) * 60 * d.coslat; return [cx + (e * ch - n * sh) * ppn, cy - (e * sh + n * ch) * ppn]; };
+  g.save(); g.beginPath(); g.rect(0, 70, 1024, 698); g.clip();
+  g.setLineDash([12, 14]); g.strokeStyle = DU.w; g.lineWidth = 2; g.beginPath(); g.arc(cx, cy, Rr / 2, Math.PI * 1.17, Math.PI * 1.83); g.stroke(); g.setLineDash([]);
+  duT(g, String(rng / 2), cx - Rr / 2 * 0.86 - 22, cy - Rr / 4 - 10, 24, DU.c);
+  for (const a of (typeof AIRPORTS !== 'undefined' ? AIRPORTS : [])) {   // other airports: magenta stars
+    const [x, y] = toMap(a.lat, a.lon); if (Math.hypot(x - cx, y - cy) > Rr + 20 || (d.near && a === d.near.a)) continue;
+    g.fillStyle = DU.m; g.beginPath(); for (let k = 0; k < 8; k++) { const r = k % 2 ? 4 : 13, an = k * Math.PI / 4; g.lineTo(x + Math.sin(an) * r, y - Math.cos(an) * r); } g.fill();
+    duT(g, a.id, x + 18, y + 2, 22, DU.m, 'left');
+  }
+  if (d.near) {   // the active leg in green, to a white waypoint with its runway
+    const a = d.near.a, [x, y] = toMap(a.lat, a.lon);
+    duL(g, [[cx, cy], [x, y]], DU.g, 4);
+    if (a.end) { const [ex, ey] = toMap(a.end[0], a.end[1]); duL(g, [[x, y], [ex, ey]], DU.w, 7); }
+    g.strokeStyle = DU.w; g.lineWidth = 3; g.beginPath(); g.moveTo(x, y - 12); g.lineTo(x + 12, y); g.lineTo(x, y + 12); g.lineTo(x - 12, y); g.closePath(); g.stroke();
+    duT(g, a.id, x + 20, y - 16, 26, DU.w, 'left');
+  }
+  // the compass arc and its scale
+  duL(g, [], DU.w); g.strokeStyle = DU.w; g.lineWidth = 3; g.beginPath(); g.arc(cx, cy, Rr, Math.PI * 1.2, Math.PI * 1.8); g.stroke();
+  for (let a = Math.floor((d.hdg - 60) / 5) * 5; a <= d.hdg + 60; a += 5) {
+    const r = (a - d.hdg) * RAD; if (Math.abs(r) > 0.32 * Math.PI) continue;
+    const n = ((a % 360) + 360) % 360; g.save(); g.translate(cx, cy); g.rotate(r);
+    duL(g, [[0, -Rr], [0, -Rr + (n % 10 ? 12 : 22)]], DU.w, 3);
+    if (n % 10 === 0) duT(g, String(n / 10), 0, -Rr + (n % 30 ? 40 : 44), n % 30 ? 24 : 32, DU.w);
+    g.restore();
+  }
+  let dt = ((d.trk - d.hdg + 540) % 360) - 180; dt = Math.max(-55, Math.min(55, dt)) * RAD;
+  g.save(); g.translate(cx, cy); g.rotate(dt); g.strokeStyle = DU.g; g.lineWidth = 3; g.beginPath(); g.moveTo(0, -Rr + 4); g.lineTo(8, -Rr + 18); g.lineTo(0, -Rr + 32); g.lineTo(-8, -Rr + 18); g.closePath(); g.stroke(); g.restore();
+  g.restore();
+  duL(g, [[cx, cy - Rr - 30], [cx, cy - Rr + 8]], DU.y, 5);
+  duT(g, String(Math.round(d.hdg) % 360).padStart(3, '0'), cx, cy - Rr - 50, 30, DU.w);   // no box: the A350 shows it plain above the lubber line
+  // the aircraft
+  g.fillStyle = DU.y; g.fillRect(cx - 3, cy - 30, 6, 52); g.fillRect(cx - 34, cy - 10, 68, 6); g.fillRect(cx - 13, cy + 16, 26, 5);
+  // ground speed and true airspeed, wind; and the next waypoint, its bearing, distance and time
+  duT(g, 'GS', 20, 26, 24, DU.w, 'left'); duT(g, String(Math.round(d.gs)), 62, 26, 32, DU.g, 'left');
+  duT(g, 'TAS', 140, 26, 24, DU.w, 'left'); duT(g, String(Math.round(d.kn)), 190, 26, 32, DU.g, 'left');
+  duT(g, '---/---', 20, 62, 26, DU.g, 'left');
+  if (d.near) {
+    const a = d.near.a, s = d.gs > 30 ? d.near.dist / d.gs * 3600 : 0, t = new Date(Date.now() + s * 1000);
+    duT(g, a.id, 1004, 26, 30, DU.w, 'right');
+    duT(g, String(Math.round(d.near.brg) % 360).padStart(3, '0') + '°', 870, 26, 30, DU.g, 'right');
+    duT(g, d.near.dist.toFixed(1), 950, 62, 30, DU.g, 'right'); duT(g, 'NM', 1004, 62, 24, DU.c, 'right');
+    if (s) duT(g, String(t.getUTCHours()).padStart(2, '0') + ':' + String(t.getUTCMinutes()).padStart(2, '0'), 1004, 98, 30, DU.g, 'right');
+  }
+  duT(g, 'GPS PRIMARY', 512, 740, 24, DU.w);
+}
+
+// engine and warning display: N1 and EGT dials, N2 and fuel flow, flaps, fuel on board, memos
+function duEWD(c, v, st) {
+  const g = duClear(c), n1 = n1pct(v), run = v.engineOn ? Math.max(0, (v.n1 - 0.62) / 0.39) : 0;
+  const egt = v.engineOn ? 420 + run * 430 : 20 + Math.max(0, v.n1 / 0.62) * 120, n2 = v.engineOn ? 62 + run * 36 : Math.max(0, v.n1 / 0.62) * 62;
+  const ff = v.engineOn ? 700 + run * 5600 : 0;
+  const dial = (cx, cy, r, val, max, red, txt, cmd) => {
+    const a0 = Math.PI * 0.83, a1 = Math.PI * 2, A = t => a0 + (a1 - a0) * Math.max(0, Math.min(1, t / max));
+    g.strokeStyle = DU.w; g.lineWidth = 4; g.beginPath(); g.arc(cx, cy, r, a0, A(red)); g.stroke();
+    g.strokeStyle = '#e2332b'; g.lineWidth = 7; g.beginPath(); g.arc(cx, cy, r, A(red), a1); g.stroke();
+    for (const t of [0.5, 1]) { const a = A(max * t / 1.1); duL(g, [[cx + Math.cos(a) * r, cy + Math.sin(a) * r], [cx + Math.cos(a) * (r - 16), cy + Math.sin(a) * (r - 16)]], DU.w, 3); duT(g, t === 1 ? '10' : '5', cx + Math.cos(a) * (r - 32), cy + Math.sin(a) * (r - 32), 22, DU.w); }
+    if (cmd != null) { const a = A(cmd); g.strokeStyle = DU.c; g.lineWidth = 3; g.beginPath(); g.arc(cx + Math.cos(a) * (r + 11), cy + Math.sin(a) * (r + 11), 7, 0, 7); g.stroke(); }
+    const a = A(val), col = val > red ? DU.a : DU.g;
+    g.fillStyle = 'rgba(60,240,110,0.12)'; g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, r - 3, a0, a); g.fill();
+    duL(g, [[cx, cy], [cx + Math.cos(a) * (r + 6), cy + Math.sin(a) * (r + 6)]], col, 5);
+    g.strokeStyle = '#7d858d'; g.lineWidth = 2; g.strokeRect(cx + 6, cy + 10, r * 0.95, 46); duT(g, txt, cx + 6 + r * 0.9, cy + 34, 38, col, 'right');
+  };
+  for (const [i, cx] of [[0, 250], [1, 650]]) {
+    duT(g, String(i + 1), cx, 40, 26, DU.w);
+    dial(cx, 175, 115, n1, 110, 101, n1.toFixed(1), v.engineOn ? 19 + v.thr * 80 : null);
+    dial(cx, 400, 78, egt, 1100, 1000, String(Math.round(egt)));
+    duT(g, n2.toFixed(1), cx + 40, 512, 32, DU.g, 'right'); duT(g, String(Math.round(ff / 10) * 10), cx + 40, 572, 32, DU.g, 'right');
+  }
+  [['N1', '%', 175], ['EGT', '°C', 400], ['N2', '%', 512], ['FF', 'KG/H', 572]].forEach(([l, u, y]) => { duT(g, l, 450, y - 13, 24, DU.w); duT(g, u, 450, y + 13, 20, DU.c); });
+  // thrust limit, fuel, flaps and slats on the right
+  const mode = v.thr > 0.92 ? 'TOGA' : v.thr > 0.75 ? 'MCT' : 'CLB';
+  duT(g, mode, 1004, 34, 30, DU.c, 'right'); duT(g, (19 + Math.max(v.thr, 0.88) * 80).toFixed(1), 950, 74, 30, DU.g, 'right'); duT(g, '%', 1004, 74, 24, DU.c, 'right');
+  duT(g, 'FOB', 830, 150, 24, DU.w, 'left'); duT(g, String(Math.round(st.fob / 100) * 100), 960, 150, 30, DU.g, 'right'); duT(g, 'KG', 1004, 150, 22, DU.c, 'right');
+  const f = v.flap || 0, conf = ['', '1', '1+F', '2', '3', 'FULL'][Math.round(f * 5)];
+  duT(g, 'S', 840, 240, 22, DU.w); duT(g, 'F', 990, 240, 22, DU.w);
+  for (let k = 0; k <= 3; k++) { g.fillStyle = '#7d858d'; g.fillRect(860 - k * 14, 258 + k * 7, 5, 5); g.fillRect(944 + k * 14, 258 + k * 7, 5, 5); }
+  g.fillStyle = DU.g; g.beginPath(); const sxp = 870 - f * 48, fxp = 940 + f * 52, yy = 262 + f * 25;
+  g.moveTo(880, 254); g.lineTo(sxp, yy); g.lineTo(sxp + 6, yy + 10); g.lineTo(886, 262); g.fill();
+  g.beginPath(); g.moveTo(926, 254); g.lineTo(fxp, yy); g.lineTo(fxp - 6, yy + 10); g.lineTo(920, 262); g.fill();
+  g.fillStyle = DU.w; g.fillRect(886, 250, 34, 8);
+  if (conf) duT(g, conf, 903, 304, 28, DU.g);
+  // memo: the green reminders of what is switched on
+  duL(g, [[20, 610], [1004, 610]], DU.w, 2); duL(g, [[650, 620], [650, 760]], DU.w, 2);
+  const memo = []; if (v.sw.park) memo.push('PARK BRK'); if (v.sw.gordels) memo.push('SEATBELTS'); if (v.sw.land) memo.push('LDG LT'); if (v.sw.strobe === false && v.fd.ft > 30) memo.push('STROBE LT OFF');
+  memo.slice(0, 4).forEach((t, i) => duT(g, t, 40, 640 + i * 32, 26, DU.g, 'left'));
+  if (!v.engineOn) duT(g, 'ENG MASTERS OFF', 670, 640, 24, DU.w, 'left');
+  else if (v.fd.ft < 30) duT(g, 'T.O INHIBIT', 670, 640, 26, DU.m, 'left');
+}
+
+// system display, the cruise page: engine and cabin values, cabin temperatures, and the permanent data line
+function duSD(c, v, st) {
+  const g = duClear(c), d = v.fd, run = v.engineOn ? Math.max(0, (v.n1 - 0.62) / 0.39) : 0;
+  duT(g, 'CRUISE', 30, 34, 32, DU.w, 'left'); duL(g, [[30, 54], [146, 54]], DU.w, 2);
+  duT(g, 'ENG', 330, 90, 28, DU.w, 'left');
+  [['F.USED', String(Math.round(st.used / 2 / 10) * 10), 'KG', 140], ['OIL', (18.6 - run * 1.2).toFixed(1), 'QT', 190], ['VIB N1', (0.2 + run * 0.4).toFixed(1), '', 240], ['     N2', (0.3 + run * 0.5).toFixed(1), '', 285]]
+    .forEach(([l, val, u, y]) => { duT(g, val, 300, y, 30, DU.g, 'right'); duT(g, l, 450, y, 24, DU.w); duT(g, val, 670, y, 30, DU.g, 'right'); if (u) duT(g, u, 450, y + 22, 18, DU.c); });
+  duL(g, [[30, 320], [994, 320]], '#59616a', 2);
+  const cab = Math.min(8000, Math.max(0, d.ft) * 0.2), dp = psi(cab) - psi(Math.max(0, d.ft));
+  duT(g, 'AIR', 30, 350, 28, DU.w, 'left');
+  [['LDG ELEV', 'AUTO', '', 400], ['CAB V/S', String(Math.round(d.vs * 0.2 / 50) * 50), 'FT/MIN', 450], ['CAB ALT', String(Math.round(cab / 50) * 50), 'FT', 500], ['ΔP', dp.toFixed(1), 'PSI', 550]]
+    .forEach(([l, val, u, y]) => { duT(g, l, 30, y, 24, DU.w, 'left'); duT(g, val, 300, y, 30, DU.g, 'right'); duT(g, u, 312, y, 20, DU.c, 'left'); });
+  // the cabin from above, with the temperature of each zone
+  g.strokeStyle = DU.w; g.lineWidth = 2; g.beginPath(); g.moveTo(520, 470); g.quadraticCurveTo(540, 420, 600, 420); g.lineTo(980, 420); g.lineTo(980, 520); g.lineTo(600, 520); g.quadraticCurveTo(540, 520, 520, 470); g.stroke();
+  for (const x of [640, 810]) duL(g, [[x, 420], [x, 520]], DU.w, 2);
+  [['CKPT', '22', 585], ['FWD', '23', 725], ['AFT', '22', 895]].forEach(([l, t, x]) => { duT(g, l, x, 450, 20, DU.w); duT(g, t, x, 488, 30, DU.g); });
+  duT(g, '°C', 990, 395, 20, DU.c, 'right');
+  // permanent data at the bottom
+  duL(g, [[0, 660], [1024, 660]], DU.w, 2); for (const x of [340, 680]) duL(g, [[x, 660], [x, 768]], DU.w, 2);
+  const sat = isaT(Math.max(0, d.ft)), M = mach(d.kn, d.ft), tat = (sat + 273.15) * (1 + 0.2 * M * M) - 273.15, sg = x => (x >= 0 ? '+' : '') + Math.round(x);
+  duT(g, 'TAT', 30, 694, 24, DU.w, 'left'); duT(g, sg(tat), 160, 694, 30, DU.g, 'right'); duT(g, '°C', 172, 694, 20, DU.c, 'left');
+  duT(g, 'SAT', 30, 736, 24, DU.w, 'left'); duT(g, sg(sat), 160, 736, 30, DU.g, 'right'); duT(g, '°C', 172, 736, 20, DU.c, 'left');
+  const t = new Date(); duT(g, String(t.getUTCHours()).padStart(2, '0'), 470, 714, 36, DU.g, 'right'); duT(g, 'H', 490, 714, 22, DU.c); duT(g, String(t.getUTCMinutes()).padStart(2, '0'), 510, 714, 30, DU.g, 'left');
+  duT(g, 'GW', 700, 714, 24, DU.w, 'left'); duT(g, String(Math.round((st.fob + 141000) / 100) * 100), 940, 714, 32, DU.g, 'right'); duT(g, 'KG', 994, 714, 20, DU.c, 'right');
+}
+
 function airbus(tex, variant) {
   const P = AIRBUS[variant] || AIRBUS.a320, C = P.C, R = 2 * C, G = new T.Group(), pickable = [];
   const panelM = mat(P.panel, 0.8, 0.05, true), shieldM = mat('#16181b', 0.95, 0, true), wallM = mat('#8b8f93', 0.9, 0, true);
@@ -750,7 +971,7 @@ function airbus(tex, variant) {
   const fcuCtx = document.createElement('canvas'); fcuCtx.width = 1024; fcuCtx.height = 96;
   const fcuTex = new T.CanvasTexture(fcuCtx); fcuTex.encoding = T.sRGBEncoding;
   rbox(G, 0.62, 0.05, 0.012, 0.004, mat('#4a525b', 0.7, 0.1), C, -0.16, ZP + 0.052);
-  screen(G, fcuTex, 0.58, 0.036, C, -0.16, ZP + 0.0595);
+  const fcu = screen(G, fcuTex, 0.58, 0.036, C, -0.16, ZP + 0.0595);
   const lamps = [];
   for (const [x, kind] of [[-0.3, 'w'], [-0.24, 'c'], [R + 0.24, 'w'], [R + 0.3, 'c']]) {
     const off = lampFace(kind === 'w' ? 'ALARM' : 'OPGELET', kind === 'w' ? RED : AMBER, false);
@@ -763,7 +984,11 @@ function airbus(tex, variant) {
   // the main panel and its screens
   box(G, Rt - L - 0.06, 0.47, 0.03, panelM, C, -0.41, ZP);
   const glass = [], shown = [], ndUV = [0.29, 0, 1, 0.933]; // the map part of the moving-map picture
+  // P.du: own Airbus-style pictures for every screen, drawn here from the flight data (see duPFD and the others)
+  const du = P.du ? {pfd: canvasTex(1024, 768), nd: canvasTex(1024, 768), ewd: canvasTex(1024, 768), sd: canvasTex(1024, 768)} : null;
+  const duSt = {fob: 98300, used: 0, t: 0, at: 0, frame: 0};
   const pic = (kind, w, h) => { // [texture, aspect, uv] for a screen kind
+    if (du && du[kind]) return [du[kind], 4 / 3];
     if (kind === 'pfd') return [tex.pfd, 4 / 3];
     if (kind === 'nd') return [tex.mfd, 284 / 280, ndUV];
     return [own[kind], 4 / 3];
@@ -798,7 +1023,16 @@ function airbus(tex, variant) {
   // overhead panel: two rows of push buttons that light up, the rest dark
   const ov = new T.Group(); ov.position.set(C, 0.36, -0.28); ov.rotation.x = -0.32; G.add(ov);
   rbox(ov, 0.86, 0.04, 0.62, 0.01, panelM, 0, 0, 0);
-  const btn = (name, on) => canvasTex(128, 112, g => {
+  const glassCap = variant === 'a350'; // the built deck has real push buttons: the face is only their glass cap
+  const btn = (name, on) => glassCap ? canvasTex(128, 128, g => {
+    const sh = g.createLinearGradient(0, 0, 128, 128); sh.addColorStop(0, '#22262b'); sh.addColorStop(0.5, '#111316'); sh.addColorStop(1, '#0b0c0e');
+    g.fillStyle = sh; g.fillRect(0, 0, 128, 128);
+    g.fillStyle = '#2c3035'; g.fillRect(14, 63, 100, 2);
+    label(g, 'FAULT', 64, 36, 22, '#5a4012', 700);
+    if (on) { g.shadowColor = '#3fb4ff'; g.shadowBlur = 14; label(g, 'ON', 64, 94, 30, '#62c4ff', 800); g.shadowBlur = 0; }
+    else { g.strokeStyle = '#eef1f4'; g.lineWidth = 3; g.strokeRect(28, 76, 72, 36); label(g, 'OFF', 64, 94, 26, '#eef1f4', 800); }
+    g.fillStyle = 'rgba(255,255,255,0.07)'; g.fillRect(0, 0, 128, 30); // the glass catches the light at the top
+  }) : canvasTex(128, 112, g => {
     g.fillStyle = '#202326'; g.fillRect(0, 0, 128, 112); g.strokeStyle = '#000'; g.lineWidth = 6; g.strokeRect(3, 3, 122, 106);
     label(g, name, 64, 34, name.length > 6 ? 19 : 24, '#d7dadd', 700);
     g.fillStyle = on ? '#103a1a' : '#2a2d30'; g.fillRect(20, 62, 88, 36);
@@ -809,7 +1043,7 @@ function airbus(tex, variant) {
    [['land', 'LAND', 'Landingslichten'], ['taxi', 'TAXI', 'Taxilicht'], ['nav', 'NAV', 'Navigatielichten'], ['beacon', 'BEACON', 'Zwaailicht'], ['strobe', 'STROBE', 'Flitslichten'], ['ruitL', 'RUIT', 'Ruitverwarming']]]
     .forEach((row, r) => row.forEach(([id, name, tip], i) => {
       const x = -0.3 + i * 0.12, z = -0.26 + r * 0.09, on = btn(name, true), off = btn(name, false);
-      const f = add(ov, new T.PlaneGeometry(0.05, 0.044), new T.MeshBasicMaterial({map: off, toneMapped: false}), x, -0.021, z);
+      const f = add(ov, glassCap ? new T.PlaneGeometry(0.026, 0.026) : new T.PlaneGeometry(0.05, 0.044), new T.MeshBasicMaterial({map: off, toneMapped: false}), x, glassCap ? -0.0295 : -0.021, z);
       f.rotation.x = Math.PI / 2; f.userData.lit = true;
       hitBox(ov, pickable, 0.06, 0.03, 0.055, x, -0.02, z, id, tip);
       sws.push({id, f, on, off});
@@ -902,7 +1136,7 @@ function airbus(tex, variant) {
 
   let shownHdg = -1, ewdAt = 0;
   return {
-    group: G, seat: -C, pickable, shown, shadow: 2.3, sunAt: V(C, -0.45, -0.5),
+    group: G, seat: -C, pickable, shown, shadow: 2.3, sunAt: V(C, -0.45, -0.5), fcu, ov, lamps, gearLampM, ovFaces: sws.map(s => s.f),
     update(v) {
       const blink = v.time % 1 < 0.6;
       for (const m of lamps) { const on = (m.userData.kind === 'w' ? v.flashW : v.flashC) && blink; const map = on ? m.userData.on : m.userData.off; if (m.material.map !== map) { m.material.map = map; m.material.needsUpdate = true; } }
@@ -917,7 +1151,15 @@ function airbus(tex, variant) {
       gearLampM.color.set(v.gearGreen ? '#46ff73' : v.gearRed ? '#ff4a3a' : '#0d2414');
       for (const s of glass) s.material.color.setScalar(v.avionics ? 1 : 0);
       flood.intensity = v.power && v.sw.panel ? 1.1 : 0;
-      if (v.avionics && v.time - ewdAt > 0.25) { ewdAt = v.time; drawEWD(v); }
+      if (du) {
+        const dt = duSt.t ? Math.min(1, v.time - duSt.t) : 0, ff = v.engineOn ? 700 + Math.max(0, (v.n1 - 0.62) / 0.39) * 5600 : 0;
+        duSt.t = v.time; duSt.used += ff * P.eng * dt / 3600; duSt.fob = 98300 - duSt.used;
+        if (v.avionics && v.fd) {
+          duPFD(du.pfd.image, v.fd, v); du.pfd.needsUpdate = true;
+          if (duSt.frame++ % 3 === 0) { duND(du.nd.image, v.fd); du.nd.needsUpdate = true; }
+          if (v.time - duSt.at > 0.25) { duSt.at = v.time; duEWD(du.ewd.image, v, duSt); duSD(du.sd.image, v, duSt); du.ewd.needsUpdate = du.sd.needsUpdate = true; }
+        }
+      } else if (v.avionics && v.time - ewdAt > 0.25) { ewdAt = v.time; drawEWD(v); }
       if (Math.round(v.hdg) !== shownHdg) { // the autopilot panel: speed and altitude managed (dashes), the heading you fly
         shownHdg = Math.round(v.hdg); const g = fcuCtx.getContext('2d');
         g.fillStyle = '#050505'; g.fillRect(0, 0, 1024, 96);
@@ -1276,6 +1518,52 @@ function b787(tex) {
   return cp;
 }
 
-const BUILDERS = {kingair: kingAir, cabin, airbus, boeing, a320, b787};
+// ---------- Own flight decks, built in Blender after the real type: models/<TYPE>-cockpit.glb (scratchpad ck/deck.py) ----------
+// The model carries named markers: scr_<i> (live screens, in AIRBUS order), lamp_<k>, fcu, ov, pick_<id>, and the moving parts
+// thr_<i>, flap, mast_<i>, park, gear, stick_L/R, pedal_<k>, gearlamp_<k>. Their rest pose is the drawn cockpit's zero.
+function deck(tex, variant) {
+  const cp = airbus(tex, variant), part = {};
+  const loader = new T.GLTFLoader(), draco = new T.DRACOLoader();
+  draco.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/draco/gltf/'); loader.setDRACOLoader(draco);
+  loader.load('models/' + variant.toUpperCase() + '-cockpit.glb', g => {
+    const stay = new Set([...cp.shown.map(s => s.pic), ...cp.lamps, ...cp.ovFaces, cp.fcu]);
+    cp.group.traverse(o => { if (o.isMesh && o.visible && !stay.has(o)) o.visible = false; });
+    const m = g.scene; cp.group.add(m); cp.group.updateMatrixWorld(true);
+    let i = 0; m.traverse(o => {
+      if (!o.isMesh) return;
+      const glass = o.material.transparent; o.castShadow = !glass; o.receiveShadow = true; if (glass) o.material.depthWrite = false;
+      keep(variant + '-' + i++, o.material);
+    });
+    const inv = new T.Matrix4().copy(cp.group.matrixWorld).invert(), sc = V();
+    const at = (name, o) => { const n = m.getObjectByName(name); if (!n || !o) return; cp.group.add(o); new T.Matrix4().multiplyMatrices(inv, n.matrixWorld).decompose(o.position, o.quaternion, sc); };
+    cp.shown.forEach((s, k) => at('scr_' + k, s.pic));
+    // the glass over each screen: black and added on top, so it only shows reflections of the room and the sun
+    const glareM = keep(variant + '-glare', new T.MeshStandardMaterial({color: 0x000000, roughness: 0.12, metalness: 0, transparent: true, blending: T.AdditiveBlending, depthWrite: false}));
+    for (const s of cp.shown) { const p = s.pic.geometry.parameters; add(s.pic, new T.PlaneGeometry(p.width, p.height), glareM, 0, 0, 0.0015); }
+    const lampHits = cp.pickable.filter(o => /^m[wc]$/.test(o.userData.pick)); // made right after each lamp, so in the same order
+    cp.lamps.forEach((l, k) => { at('lamp_' + k, l); at('lamp_' + k, lampHits[k]); });
+    at('fcu', cp.fcu); at('ov', cp.ov);
+    for (const o of cp.pickable) if (m.getObjectByName('pick_' + o.userData.pick)) at('pick_' + o.userData.pick, o);
+    m.traverse(o => { if (/^gearlamp_/.test(o.name) && o.isMesh) o.material = cp.gearLampM; });
+    const get = n => m.getObjectByName(n), list = p => { const r = []; for (let k = 0; get(p + k); k++) r.push(get(p + k)); return r; };
+    Object.assign(part, {thr: list('thr_'), mast: list('mast_'), pedal: list('pedal_'), stick: [get('stick_L'), get('stick_R')].filter(Boolean),
+      flap: get('flap'), park: get('park'), gear: get('gear')});
+    part.gearY = part.gear && part.gear.position.y; part.pedalZ = part.pedal.map(p => p.position.z);
+  });
+  const update = cp.update;
+  cp.update = v => {
+    update(v); if (!part.thr) return;
+    for (const t of part.thr) t.rotation.x = 0.4 - v.thr * 0.8;
+    for (const t of part.mast) t.rotation.x = v.engineOn ? -0.5 : 0.5;
+    for (const t of part.stick) t.rotation.set(v.ctlP * 0.28, 0, v.ctlR * 0.28);
+    part.pedal.forEach((p, k) => { p.position.z = part.pedalZ[k] + (k % 2 ? 1 : -1) * 0.035 * v.ctlY; });
+    if (part.flap) part.flap.rotation.x = [-0.35, 0, 0.35][v.sw.flaps];
+    if (part.park) part.park.rotation.y = v.sw.park ? Math.PI / 2 : 0;
+    if (part.gear) part.gear.position.y = part.gearY + (v.sw.gear ? -0.025 : 0.025);
+  };
+  return cp;
+}
+
+const BUILDERS = {kingair: kingAir, cabin, airbus, boeing, a320, b787, deck};
 window.Cockpit = {create: (canvas, screens) => new Layer(canvas, screens), types: Object.keys(BUILDERS)};
 })();
