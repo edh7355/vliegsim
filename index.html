@@ -145,6 +145,13 @@ viewer.clock.shouldAnimate = true;
 // Until it loads you get the aerial photos with simple OSM buildings. The demo key is shared by everyone and often over
 // Google's per-minute limit (error 429), so it tries again every minute, ten times.
 let photo = null, osm = null, photoTries = 0, groundOff = 0, offGoal = 0, photoGen = 0;
+const HAZE_FN = `vec3 hazeCol(float y, vec3 dir) { // the air (linear colours): blue-grey by day, dusky at sunset, golden towards a low sun, dark at night
+  float warm = clamp(y * 6.0, 0.0, 1.0);
+  vec3 h = mix(vec3(0.002, 0.0025, 0.004), mix(vec3(0.44, 0.38, 0.40), vec3(0.60, 0.67, 0.78), warm), clamp(0.25 + 5.0 * y, 0.0, 1.0));
+  float fw = pow(max(dot(dir, czm_sunDirectionWC), 0.0), 6.0) * smoothstep(-0.06, 0.01, y);
+  return h + mix(vec3(0.9, 0.45, 0.18), vec3(0.1, 0.09, 0.08), warm) * fw;
+}
+`;
 const CLOUD_NOISE = `float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float noise(vec3 x) {
   vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
@@ -166,8 +173,8 @@ async function tryPhoto() {
       u_north: U(Cesium.UniformType.VEC3, new Cesium.Cartesian3()), u_wind: U(Cesium.UniformType.VEC2, new Cesium.Cartesian2()),
       u_cover: U(Cesium.UniformType.FLOAT, 0), u_base: U(Cesium.UniformType.FLOAT, 1000),
       u_lamp: U(Cesium.UniformType.VEC3, new Cesium.Cartesian3()), u_lampDir: U(Cesium.UniformType.VEC3, new Cesium.Cartesian3(1, 0, 0)), u_lampOn: U(Cesium.UniformType.FLOAT, 0),
-      u_wet: U(Cesium.UniformType.FLOAT, 0), u_fog: U(Cesium.UniformType.FLOAT, 1)},
-      fragmentShaderText: CLOUD_NOISE + `float hash13(vec3 q) { q = fract(q * 0.1031); q += dot(q, q.zyx + 31.32); return fract((q.x + q.y) * q.z); }
+      u_wet: U(Cesium.UniformType.FLOAT, 0), u_fog: U(Cesium.UniformType.FLOAT, 1), u_time: U(Cesium.UniformType.FLOAT, 0)},
+      fragmentShaderText: CLOUD_NOISE + HAZE_FN + `float hash13(vec3 q) { q = fract(q * 0.1031); q += dot(q, q.zyx + 31.32); return fract((q.x + q.y) * q.z); }
     void fragmentMain(FragmentInput fsInput, inout czm_modelMaterial material) {
       vec3 p = fsInput.attributes.positionWC, base = material.diffuse;
       float y = dot(czm_sunDirectionWC, normalize(p)); // sine of the sun's height
@@ -180,15 +187,39 @@ async function tryPhoto() {
       float avg = abs(hc - hp) > 1.0 ? H * (exp(-hp / H) - exp(-hc / H)) / (hc - hp) : exp(-hp / H);
       float f = 1.0 - exp(-5.5e-5 * u_fog * length(fsInput.attributes.positionEC) * avg);
       // the shadows of the clouds: follow the sunlight up from here to the cloud layer
+      float sh = 1.0;
       if (u_cover > 0.0 && y > 0.0) {
         vec3 rel = p - u_anchor, sl = vec3(dot(czm_sunDirectionWC, u_east), dot(czm_sunDirectionWC, u_north), y);
         vec2 xy = vec2(dot(rel, u_east), dot(rel, u_north)) + u_wind + sl.xy / max(sl.z, 0.12) * max(u_base + 350.0 - hp, 0.0);
         float c = smoothstep(1.0 - u_cover, 1.0 - u_cover + 0.3, cloudCell(xy));
-        material.diffuse *= 1.0 - 0.6 * smoothstep(0.2, 0.7, c) * smoothstep(0.02, 0.15, y);
+        sh = 1.0 - 0.6 * smoothstep(0.2, 0.7, c) * smoothstep(0.02, 0.15, y); material.diffuse *= sh;
       }
-      vec3 haze = mix(vec3(0.002, 0.0025, 0.004), mix(vec3(0.52, 0.36, 0.25), vec3(0.60, 0.67, 0.78), warm), clamp(0.25 + 5.0 * y, 0.0, 1.0));
+      vec3 haze = hazeCol(y, normalize(p - c));
+      float bl = base.b - max(base.r, base.g * 0.9), hw = max(base.g, base.b); // water: clearly blue (grey-blue asphalt is not), and not bright
+      if (bl > 0.03 && hw < 0.5 && (hw - base.r) / max(hw, 0.001) > 0.35) {
+        vec3 pe = fsInput.attributes.positionEC;
+        float water = smoothstep(0.03, 0.08, bl) * smoothstep(0.35, 0.55, (hw - base.r) / max(hw, 0.001)) * smoothstep(0.25, 0.5, abs(dot(normalize(cross(dFdx(pe), dFdy(pe))), normalize(czm_viewRotation * u)))); // not on walls
+        if (water > 0.0) {
+          vec3 rel = p - u_anchor;
+          vec2 q = vec2(dot(rel, u_east), dot(rel, u_north)), sl = vec2(0.0);
+          for (int i = 0; i < 2; i++) { // the slopes of two sets of small waves, drifting with the wind
+            float L = i == 0 ? 23.0 : 7.0, e = 0.15;
+            vec3 w = vec3(q / L + vec2(0.35, 0.12) * u_time * (i == 0 ? 0.6 : 1.1), u_time * 0.25);
+            float n0 = noise(w);
+            sl += (vec2(noise(w + vec3(e, 0.0, 0.0)), noise(w + vec3(0.0, e, 0.0))) - n0) / e * (i == 0 ? 0.11 : 0.06);
+          }
+          vec3 n = normalize(u - u_east * sl.x - u_north * sl.y), V = normalize(c - p), R = reflect(-V, n);
+          float F = 0.02 + 0.98 * pow(1.0 - max(dot(V, n), 0.0), 5.0); // more mirror at a glancing angle
+          float day = smoothstep(-0.05, 0.2, y);
+          vec3 sky = mix(hazeCol(y, R), vec3(0.06, 0.16, 0.42) * day, smoothstep(0.02, 0.5, dot(R, u))); // hazy near the horizon, blue above
+          sky = mix(sky, vec3(dot(sky, vec3(0.3, 0.59, 0.11)) * 0.5), u_wet); // under rain it mirrors the grey deck
+          float sd = max(dot(R, czm_sunDirectionWC), 0.0);
+          vec3 glint = mix(vec3(1.0, 0.55, 0.25), vec3(1.0, 0.95, 0.85), warm) * (pow(sd, 700.0) * 8.0 + pow(sd, 60.0) * 0.3) * smoothstep(-0.02, 0.05, y) * sh * sh * (1.0 - u_wet);
+          material.diffuse = mix(material.diffuse * 0.85, sky, min(F, 0.9) * water) + glint * water;
+        }
+      }
       if (u_wet > 0.0) { // rain: grey air, and wet ground that mirrors the sky at a glancing angle, more in the puddles
-        haze = mix(haze, vec3(dot(haze, vec3(0.3, 0.59, 0.11)) * 0.6), 0.8);
+        haze = vec3(dot(haze, vec3(0.3, 0.59, 0.11)) * 0.33); // a dull grey under the rain deck
         vec3 pe = fsInput.attributes.positionEC, upEC = normalize(czm_viewRotation * u);
         float lev = smoothstep(0.92, 0.99, abs(dot(normalize(cross(dFdx(pe), dFdy(pe))), upEC)));
         float fr = 0.02 + 0.98 * pow(1.0 - abs(dot(normalize(pe), upEC)), 5.0);
@@ -393,7 +424,7 @@ uniform float u_hc, u_base, u_top, u_cover, u_dark, u_fog;
 uniform vec2 u_wind;
 in vec2 v_textureCoordinates;
 const float R = 6371000.0;
-${CLOUD_NOISE}float dens(vec3 p, bool detail, float t) { // 0 = clear air, 1 = the thick of a cloud
+${CLOUD_NOISE}${HAZE_FN}float dens(vec3 p, bool detail, float t) { // 0 = clear air, 1 = the thick of a cloud
   float hf = (p.z - u_base) / (u_top - u_base);
   if (hf < 0.0 || hf > 1.0) return 0.0;
   float c = smoothstep(1.0 - u_cover, 1.0 - u_cover + 0.3, cloudCell(p.xy)); // how much cloud stands above this spot
@@ -415,7 +446,7 @@ vec2 hitH(float H, float dz) { // where the ray is at height H over the curved e
 }
 void main() {
   out_FragColor = vec4(0.0);
-  if (u_cover <= 0.0) return;
+  if (u_cover <= 0.0 || u_hc > 40000.0) return; // from space the layer would wrap the whole globe in a honeycomb
   // how far away the land or the plane is: the depth buffer is logarithmic (one frustum from 0.1 m)
   float logZ = texture(depthTexture, v_textureCoordinates).r;
   vec4 pn = czm_inverseProjection * vec4(v_textureCoordinates * 2.0 - 1.0, -1.0, 1.0);
@@ -427,7 +458,7 @@ void main() {
   if (T.y <= 0.0) return;
   float t0 = max(T.x, 0.0), t1 = T.y;
   if (B.x < 0.0 && B.y > 0.0) t0 = max(t0, B.y); else if (B.x > t0) t1 = min(t1, B.x);
-  t1 = min(t1, min(sceneT, 150000.0));
+  t1 = min(t1, min(sceneT, 90000.0));
   if (t1 <= t0) return;
   float jit = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453); // a random start per pixel: grain instead of stripes
   vec2 dxy = vec2(dot(dir, u_east), dot(dir, u_north));
@@ -435,7 +466,7 @@ void main() {
   float sy = dot(sun, u_up), day = smoothstep(-0.12, 0.12, sy);
   vec3 sunL = vec3(dot(sun, u_east), dot(sun, u_north), sy);
   vec3 sunCol = mix(vec3(1.0, 0.45, 0.2), vec3(1.0, 0.97, 0.93), smoothstep(0.02, 0.3, sy)) * smoothstep(-0.05, 0.04, sy);
-  vec3 amb = mix(vec3(0.03, 0.035, 0.05), mix(vec3(0.5, 0.42, 0.45), vec3(0.6, 0.68, 0.8), smoothstep(0.0, 0.3, sy)), day);
+  vec3 amb = mix(vec3(0.03, 0.035, 0.05), mix(vec3(0.55, 0.5, 0.62), vec3(0.6, 0.68, 0.8), smoothstep(0.0, 0.3, sy)), day);
   float mu = dot(dir, sun), g = 0.6, phase = 0.05 + 0.9 * (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5) / 12.566; // bright edges towards the sun
   vec3 col = vec3(0.0);
   float Tr = 1.0, tw = 0.0, w = 0.0;
@@ -455,15 +486,15 @@ void main() {
     Tr *= 1.0 - a;
     if (Tr < 0.02) break;
   }
-  float tm = tw / w, alpha = (1.0 - Tr) * (1.0 - smoothstep(90000.0, 150000.0, tm)); // no hard edge where the march stops
+  float tm = tw / w, alpha = (1.0 - Tr) * (1.0 - smoothstep(60000.0, 90000.0, tm)) * (1.0 - smoothstep(15000.0, 40000.0, u_hc)); // no hard edge where the march stops
   if (alpha < 0.004) return;
   col *= alpha / (1.0 - Tr);
   // far clouds fade into the haze, like the land does
   float hm = u_hc + dz * tm, H = 1600.0, warm = clamp(sy * 6.0, 0.0, 1.0);
   float avg = abs(u_hc - hm) > 1.0 ? H * (exp(-hm / H) - exp(-u_hc / H)) / (u_hc - hm) : exp(-hm / H);
-  float f = 1.0 - exp(-5.5e-5 * u_fog * tm * avg);
-  vec3 haze = pow(mix(vec3(0.002, 0.0025, 0.004), mix(vec3(0.52, 0.36, 0.25), vec3(0.60, 0.67, 0.78), warm), clamp(0.25 + 5.0 * sy, 0.0, 1.0)), vec3(1.0 / 2.2));
-  if (u_fog > 1.0) haze = mix(haze, vec3(dot(haze, vec3(0.3, 0.59, 0.11)) * 0.85), 0.75);
+  float f = max(1.0 - exp(-5.5e-5 * u_fog * tm * avg), smoothstep(15000.0, 60000.0, tm)); // far away they melt into the haze: no streaks along the horizon
+  vec3 haze = pow(hazeCol(sy, dir), vec3(1.0 / 2.2));
+  if (u_fog > 1.0) haze = vec3(dot(haze, vec3(0.3, 0.59, 0.11)) * 0.6);
   out_FragColor = vec4(mix(col, haze * alpha, f), alpha);
 }`;
 const cloudAnchor = new Cesium.Cartesian3(), cE = new Cesium.Cartesian3(), cN = new Cesium.Cartesian3(), cUp = new Cesium.Cartesian3(), cRel = new Cesium.Cartesian3();
@@ -481,7 +512,7 @@ function shadowUniforms(now) {
   Cesium.Cartesian2.fromElements(now * 0.006, now * 0.002, cWind);
   if (!photo) return;
   const cs = photo.customShader, cov = rainy() ? 0 : COVER[weather]; // under rain the whole land is grey already: no separate cloud shadows
-  cs.setUniform('u_wet', rainy()); cs.setUniform('u_fog', 1 + 2.5 * rainy());
+  cs.setUniform('u_wet', rainy()); cs.setUniform('u_time', (now / 1000) % 3600); cs.setUniform('u_fog', 1 + 2.5 * rainy());
   cs.setUniform('u_anchor', cloudAnchor); cs.setUniform('u_east', cE); cs.setUniform('u_north', cN); cs.setUniform('u_wind', cWind);
   const lamp = powered() ? sw.land + 0.5 * sw.taxi * (gearPos > 0.95 ? 1 : 0) : 0; // the lights sit low on the wings and the nose gear
   cs.setUniform('u_lampOn', lamp);
@@ -503,13 +534,29 @@ const cloudFX = scene.postProcessStages.add(new Cesium.PostProcessStageComposite
     u_cover: () => COVER[weather], u_dark: () => 1 - 0.58 * rainy(), u_fog: () => 1 + 2.5 * rainy(), // rain clouds are dark
     u_wind: () => cWind, // a light breeze, set in shadowUniforms
   }}),
-  new Cesium.PostProcessStage({name: 'bbCloudMix', uniforms: {cloudTexture: 'bbClouds'}, fragmentShader: `
+  new Cesium.PostProcessStage({name: 'bbCloudMix', uniforms: {cloudTexture: 'bbClouds', u_up: () => ell.geodeticSurfaceNormal(viewer.camera.positionWC, cUp),
+    u_hc: () => viewer.camera.positionCartographic.height, u_fog: () => 1 + 2.5 * rainy(),
+    u_deck: () => rainy() * clamp((cloudBase + LAYER[weather][1] - viewer.camera.positionCartographic.height) / 200, 0, 1)}, fragmentShader: `
 uniform sampler2D colorTexture;
 uniform sampler2D cloudTexture;
+uniform sampler2D depthTexture;
+uniform vec3 u_up;
+uniform float u_hc, u_fog, u_deck;
 in vec2 v_textureCoordinates;
-void main() {
-  vec4 c = texture(cloudTexture, v_textureCoordinates);
-  out_FragColor = vec4(texture(colorTexture, v_textureCoordinates).rgb * (1.0 - c.a) + c.rgb, 1.0);
+${HAZE_FN}void main() {
+  vec2 uv = v_textureCoordinates;
+  vec4 cl = texture(cloudTexture, uv);
+  vec3 c = texture(colorTexture, uv).rgb;
+  if (u_hc < 40000.0 && texture(depthTexture, uv).r >= 1.0) { // sky pixels
+    vec4 pn = czm_inverseProjection * vec4(uv * 2.0 - 1.0, -1.0, 1.0);
+    vec3 dir = normalize((czm_inverseView * vec4(normalize(pn.xyz / pn.w), 0.0)).xyz);
+    float h = max(u_hc, 1.0), e = dot(dir, u_up) + sqrt(h * (12742000.0 + h)) / (6371000.0 + h); // above (+) or below (-) the true horizon
+    vec3 haze = pow(hazeCol(dot(czm_sunDirectionWC, u_up), dir), vec3(1.0 / 2.2));
+    if (u_fog > 1.0) haze = vec3(dot(haze, vec3(0.3, 0.59, 0.11)) * 0.6);
+    float k = max(e < 0.0 ? 1.0 : 0.8 * exp(-e / 0.03), u_deck); // under the rain deck no blue sky shows anywhere
+    c = mix(c, haze, k * (1.0 - smoothstep(15000.0, 40000.0, u_hc)));
+  }
+  out_FragColor = vec4(c * (1.0 - cl.a) + cl.rgb, 1.0);
 }`}),
 ]}));
 // ---------- the camera's eye: a gentle film grade, and the sun's glare when you look into it ----------
