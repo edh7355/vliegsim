@@ -262,7 +262,21 @@ async function tryPhoto() {
 await tryPhoto();
 // Aircraft to choose from (V). eye: pilot's eye [forward, up] in metres from the physics point; len sizes the outside cameras.
 // A220: made in Blender by models/make_airbus.py. A320, A350, A380: Sketchfab models (CC-BY 4.0, see README),
-// prepared by models/prep_model.py. They all still fly with the small plane's flight model.
+// prepared by models/prep_model.py. The Airbuses still fly with the small plane's flight model; the 787 has its own.
+// Flight models. mass kg, wing m²; lift cl0 + cla·aoa, clMax clean, flaps add flapCl (and flapMax to clMax) when fully down;
+// drag cd0 + k·cl² + gear/flaps; thrust N (all engines, at sea level); jet: thrust follows the spooling engine and thins with altitude.
+// Handling: rate = authority (rad/s) at full control, reached after tau s; vEff = speed (m/s) where the controls are fully effective;
+// keepAoa pulls the nose back to trimAoa, level rolls the wings level, vane turns the nose into the airflow, steer = nose wheel.
+const FM = {
+  prop: {mass: 1100, wing: 16.2, cl0: 0.35, cla: 5.2, clMax: 1.6, flapCl: 0.5, flapMax: 0.5, cd0: 0.022, k: 0.045, gearCd: 0.008, flapCd: 0.03, wave: 0,
+    thrust: 3200, jet: false, spool: 1.2, stallAoa: 0.27, trimAoa: 0.12, vEff: 45, pitch: 1.1, roll: 1.2, yaw: 0.5, steer: 0.5, tau: 0,
+    keepAoa: 0.6, level: 0.35, vane: 2, damp: 0.8, flapT: 8, gearT: 6, roll0: 0.3},
+  // Boeing 787-8: 175 t (MTOW 228 t), wing 360.5 m², span 60.1 m (aspect ratio 10, e 0.85), two GEnx-1B of 280 kN,
+  // clean stall about 140 kn and with flaps 30 about 106 kn at this weight, so Vref ≈ 130–140 kn; best L/D ≈ 19; cruise M 0.85.
+  b787: {mass: 175000, wing: 360.5, cl0: 0.25, cla: 5.5, clMax: 1.45, flapCl: 0.75, flapMax: 0.95, cd0: 0.018, k: 0.0375, gearCd: 0.016, flapCd: 0.05, wave: 2,
+    thrust: 560000, jet: true, spool: 0.3, stallAoa: 0.25, trimAoa: 0.05, vEff: 90, pitch: 0.09, roll: 0.26, yaw: 0.1, steer: 0.22, tau: 0.9,
+    keepAoa: 0.4, level: 0.1, vane: 1, damp: 1.2, flapT: 22, gearT: 10, roll0: 0.12},
+};
 const PLANES = [
   {name: 'Propvliegtuig', url: 'Cesium_Air.glb', scale: 0.6, eye: [2, 1.4], len: 13, cabin: {type: 'kingair', at: [0.3, 1.25], hw: 0.8}, lights: {tip: [-1, 7.6, 0.8], tail: [-6.8, 0.3], top: 0.8, bottom: -0.7, land: [0.3, 2.4, 0.1], nose: [2.35, -0.5]}},
   {name: 'A220-300', url: 'models/A220.glb', cockpit: 'airbus:a220', scale: 1, eye: [15.8, 2.4], len: 38.7, cabin: {type: 'a220', at: [1.0, 2.35], hw: 1.8}, lights: {tip: [-3.2, 17.45, 2.7], tail: [-19.3, 3.06], top: 4.15, bottom: 0.34, land: [1.6, 4, 0.5], nose: [14.85, -0.2]}},
@@ -270,7 +284,7 @@ const PLANES = [
   {name: 'A350-900', url: 'models/A350.glb', cockpit: 'airbus:a350', scale: 1, eye: [29.0, 4.6], len: 66.8, cabin: {type: 'a350', at: [1.5, 4.5], hw: 3.0}, lights: {tip: [-13.1, 32, 7], tail: [-34.3, 4.5], top: 7, bottom: 1, land: [3, 6, 1.1], nose: [27.97, -0.2]}},
   {name: 'A380-800', url: 'models/A380.glb', cockpit: 'airbus:a380', scale: 1, eye: [27.8, 6.7], len: 72.7, cabin: {type: 'a380', at: [2.0, 5.0], hw: 3.6}, lights: {tip: [-19.2, 39.6, 6.9], tail: [-40.2, 7.2], top: 10.46, bottom: 1, land: [3, 7, 1.4], nose: [27.5, -0.15]}},
   // the 787 has its own Boeing cockpit (cockpits.js: boeing); its cabin is the A350's, which has the same 3-3-3 rows
-  {name: '787-8 ANA', url: 'models/B787.glb', cockpit: 'boeing', scale: 1, eye: [25.7, 4.75], len: 56.7, cabin: {type: 'a350', at: [1.5, 4.85], hw: 3.0}, lights: {tip: [-8.0, 27.6, 6.4], tail: [-28.4, 6.1], top: 7.28, bottom: 1.13, land: [3, 5.5, 1.5], nose: [22.8, -0.2]}},
+  {name: '787-8 ANA', url: 'models/B787.glb', cockpit: 'boeing', fm: FM.b787, scale: 1, eye: [25.7, 4.75], len: 56.7, cabin: {type: 'a350', at: [1.5, 4.85], hw: 3.0}, lights: {tip: [-8.0, 27.6, 6.4], tail: [-28.4, 6.1], top: 7.28, bottom: 1.13, land: [3, 5.5, 1.5], nose: [22.8, -0.2]}},
 ];
 let pi = Math.min(+localStorage.plane || 0, PLANES.length - 1), plane = PLANES[pi], model = null;
 async function loadPlane(i) {
@@ -679,8 +693,8 @@ function groundY(x, z) {
 }
 
 // ---------- state & input ----------
-const GEAR = 1.1, MASS = 1100, WING = 16.2, RHO = 1.225;
-const S = {pos: new V3(), vel: new V3(), q: new Q(), thr: 0, crashed: false, paused: true, ground: true, gam: 0};
+const GEAR = 1.1;
+const S = {pos: new V3(), vel: new V3(), q: new Q(), thr: 0, crashed: false, paused: true, ground: true, gam: 0, w: new V3()}; // w: body rates (pitch, yaw, roll)
 const ctl = {p: 0, r: 0, y: 0};
 const keys = {};
 let camMode = 1, invert = false, muted = true, airport = null, geoid = 0, loading = false, engineOn = true, n1 = 0;
@@ -742,7 +756,7 @@ async function start(ap) {
   geoid = h - ap.ft * 0.3048; // terrain heights are above the ellipsoid; the HUD shows feet above sea level
   Cesium.Cartesian3.fromDegrees(lon, lat, h + GEAR, ell, P);
   setFrame(P); setTijd();
-  S.pos.set(0, h + GEAR, 0); S.vel.set(0, 0, 0); S.thr = 0; S.gam = 0; lastGround = h; n1 = 0.62;
+  S.pos.set(0, h + GEAR, 0); S.vel.set(0, 0, 0); S.w.set(0, 0, 0); S.thr = 0; S.gam = 0; lastGround = h; n1 = 0.62;
   sw.gear = 1; sw.flaps = 0; sw.park = 0; gearPos = 1; flap = 0; sw.panel = sunLocal(tmp).y < 0.12 ? 1 : 0; // panel lights on at dusk
   S.q.setFromAxisAngle(new V3(0, 1, 0), -h0);
   camReady = false; towerSet = false;
@@ -927,6 +941,13 @@ function showOverlay(title, text, menu, retry = false) {
 // ---------- flight model (unchanged from the island version, ground now from real terrain) ----------
 const fwd = new V3(), up = new V3(), right = new V3(), F = new V3(), tmp = new V3(), eul = new THREE.Euler(0, 0, 0, 'YXZ'), dq = new Q();
 let stalled = false;
+// standard atmosphere (ISA): air density and Mach number at height h metres above sea level
+function atmos(h, spd) {
+  const t = Math.max(216.65, 288.15 - 0.0065 * h);
+  const rho = h < 11000 ? 1.225 * (t / 288.15) ** 4.2559 : 0.3639 * Math.exp(-(h - 11000) / 6341.6);
+  return {rho, mach: spd / (20.05 * Math.sqrt(t))};
+}
+console.assert(Math.abs(atmos(0, 340.3).mach - 1) < 0.01 && Math.abs(atmos(10668, 0).rho - 0.38) < 0.01, 'atmos'); // sea level, FL350
 function step(dt) {
   const k = n => keys[n] ? 1 : 0;
   if (keys.KeyW) S.thr = Math.min(1, S.thr + dt * 0.5);
@@ -939,39 +960,48 @@ function step(dt) {
   fwd.set(0, 0, -1).applyQuaternion(S.q); up.set(0, 1, 0).applyQuaternion(S.q); right.set(1, 0, 0).applyQuaternion(S.q);
   const spd = S.vel.length(), vf = S.vel.dot(fwd), vu = S.vel.dot(up), vr = S.vel.dot(right);
   const aoa = Math.atan2(-vu, Math.max(vf, 1)), slip = Math.atan2(vr, Math.max(vf, 1));
-  const qS = 0.5 * RHO * spd * spd * WING;
-  stalled = Math.abs(aoa) > 0.27 && !S.ground && spd > 5;
-  if (powered()) { // the flaps take 8 s and the gear 6 s to run all the way
-    flap += clamp(sw.flaps / 2 - flap, -dt / 8, dt / 8);
-    gearPos += clamp(sw.gear - gearPos, -dt / 6, dt / 6);
+  const fm = plane.fm || FM.prop, M = fm.mass;
+  const {rho, mach} = atmos(S.pos.y - geoid, spd);
+  const qS = 0.5 * rho * spd * spd * fm.wing;
+  stalled = Math.abs(aoa) > fm.stallAoa && !S.ground && spd > 5;
+  if (powered()) { // flaps and gear take their type's time to run all the way
+    flap += clamp(sw.flaps / 2 - flap, -dt / fm.flapT, dt / fm.flapT);
+    gearPos += clamp(sw.gear - gearPos, -dt / fm.gearT, dt / fm.gearT);
   }
-  let cl = Math.max(-1.2, Math.min(1.6 + 0.5 * flap, 0.35 + 0.5 * flap + 5.2 * aoa));
+  let cl = Math.max(-1.2, Math.min(fm.clMax + fm.flapMax * flap, fm.cl0 + fm.flapCl * flap + fm.cla * aoa));
   if (stalled) cl *= 0.4;
 
-  // body rotation: controls, plus the nose weathervaning into the airflow;
-  // trimmed at 0.12 rad so hands-off it flies at about 65 kn
-  const eff = Math.min(1.2, spd / 45);
+  // body rotation: controls, plus the nose weathervaning into the airflow; hands-off it holds trimAoa
+  // (small plane: about 65 kn; 787: about 250 kn clean). A big jet reaches the asked rate only after tau seconds.
+  const eff = Math.min(1.2, spd / fm.vEff);
   const air = S.ground ? 0 : 1;
   const gam = Math.asin(Math.max(-1, Math.min(1, S.vel.y / Math.max(spd, 1))));
   const gamRate = (gam - S.gam) / dt; S.gam = gam;
   // shortcut: damps the up-and-down swing (phugoid) far more than a real plane does, for a calmer game
   const agl = S.pos.y - groundY(S.pos.x, S.pos.z) - GEAR;
-  const pr = ctl.p * 1.1 * eff - (aoa - 0.12) * 0.6 * eff * air - gamRate * 0.8 * eff * Math.min(1, Math.max(0, agl / 40));
-  const rr = ctl.r * 1.2 * eff - right.y * 0.35 * eff * air * (1 - Math.abs(ctl.r)); // wings slowly level when released
-  const yr = ctl.y * (0.5 * eff + (S.ground ? 0.5 * Math.min(1, spd / 6) : 0)) - slip * 2 * eff * air;
-  dq.setFromEuler(new THREE.Euler(pr * dt, yr * dt, rr * dt, 'YXZ'));
+  const pr = ctl.p * fm.pitch * eff - (aoa - fm.trimAoa) * fm.keepAoa * eff * air - gamRate * fm.damp * eff * Math.min(1, Math.max(0, agl / 40));
+  const rr = ctl.r * fm.roll * eff - right.y * fm.level * eff * air * (1 - Math.abs(ctl.r)); // wings slowly level when released
+  const steer = S.ground ? fm.steer * Math.min(1, spd / 6) * (fm.jet ? Math.min(1, 15 / Math.max(spd, 1)) : 1) : 0; // a jet's nose wheel turns less at speed
+  const yr = ctl.y * (fm.yaw * eff + steer) - slip * fm.vane * eff * air;
+  if (fm.tau) S.w.lerp(tmp.set(pr, yr, rr), Math.min(1, dt / fm.tau)); else S.w.set(pr, yr, rr);
+  dq.setFromEuler(new THREE.Euler(S.w.x * dt, S.w.y * dt, S.w.z * dt, 'YXZ'));
   S.q.multiply(dq).normalize();
 
-  F.set(0, -9.81 * MASS, 0);
+  F.set(0, -9.81 * M, 0);
   if (spd > 0.1) {
     tmp.copy(S.vel).divideScalar(spd);
-    F.addScaledVector(tmp, -qS * (0.022 + 0.008 * gearPos + 0.03 * flap + 0.045 * cl * cl));
+    const wave = fm.wave * Math.max(0, mach - 0.85) ** 2; // drag rise near the speed of sound
+    F.addScaledVector(tmp, -qS * (fm.cd0 + fm.gearCd * gearPos + fm.flapCd * flap + fm.k * cl * cl + wave));
     tmp.multiplyScalar(-up.dot(tmp)).add(up).normalize(); // lift: square to the airflow, on the wings' side
     F.addScaledVector(tmp, qS * cl);
   }
-  F.addScaledVector(right, -vr * MASS * 1.2 * air);
-  F.addScaledVector(fwd, (engineOn ? S.thr : 0) * 3200 * (1 - Math.min(spd, 100) / 110));
-  S.vel.addScaledVector(F, dt / MASS);
+  F.addScaledVector(right, -vr * M * 1.2 * air);
+  const sigma = rho / 1.225;
+  const thrust = !engineOn ? 0 : fm.jet
+    ? fm.thrust * clamp((n1 - 0.6) / 0.41, 0.03, 1) * sigma ** 0.7 * (1 - 0.5 * Math.min(mach, 1)) // follows the spooling fan; a turbofan loses thrust with speed
+    : S.thr * fm.thrust * (1 - Math.min(spd, 100) / 110) * sigma;
+  F.addScaledVector(fwd, thrust);
+  S.vel.addScaledVector(F, dt / M);
   S.pos.addScaledVector(S.vel, dt);
 
   // ground (shortcut: the sea counts as ground, so you can "land" on water; needs Cesium's water mask to fix)
@@ -993,7 +1023,7 @@ function step(dt) {
     eul.z = 0; eul.x = Math.min(0.2, Math.max(0, eul.x)); S.q.setFromEuler(eul);
     right.set(1, 0, 0).applyQuaternion(S.q);
     S.vel.addScaledVector(right, -S.vel.dot(right));             // tyres don't slide sideways
-    const hs = Math.hypot(S.vel.x, S.vel.z), brake = (keys.KeyB || sw.park || (S.thr < 0.02 && hs < 2) ? 5 : 0.3) * dt; // idle and slow: parked
+    const hs = Math.hypot(S.vel.x, S.vel.z), brake = (keys.KeyB || sw.park || (S.thr < 0.02 && hs < 2) ? 5 : fm.roll0) * dt; // idle and slow: parked
     if (hs > 0) { const f = Math.max(0, hs - brake) / hs; S.vel.x *= f; S.vel.z *= f; }
   }
 }
@@ -1475,7 +1505,7 @@ function cockpit(kn, ft, hdg) {
 function hud(dt) {
   eul.setFromQuaternion(S.q);
   const kn = S.vel.length() * 1.944, ft = (S.pos.y - GEAR - geoid) * 3.281, hdg = ((-eul.y * DEG) % 360 + 360) % 360;
-  n1 += ((engineOn ? 0.62 + 0.39 * S.thr : 0) - n1) * Math.min(1, dt * (engineOn ? 1.2 : 0.35)); // a turbine spools slowly
+  n1 += ((engineOn ? 0.62 + 0.39 * S.thr : 0) - n1) * Math.min(1, dt * (engineOn ? (plane.fm || FM.prop).spool : 0.35)); // a turbine spools slowly
   if (camMode === 0) cockpit(kn, ft, hdg);
   else if (camMode === 5) cabinView(kn, ft, hdg);
   $('spd').textContent = Math.round(kn) + ' kn';
