@@ -102,7 +102,7 @@ body.nokeys:not(.cockpit) #keyhint{display:block}
 <script>
 (async () => {
 // Your own free token from ion.cesium.com (Access Tokens). Empty = Cesium's demo token, for testing only.
-const ION_TOKEN = '';
+const ION_TOKEN = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJub25jZSI6IlZjZlNhUHV6NHpqSGItaWQiLCJqdGkiOiJkOGUyZTMxMS1hYjAxLTRiYzAtYTQ0Yi0yOTRmODkyMmFiNGUiLCJpZCI6NTYzNTAxLCJpc3MiOiJodHRwczovL2FwaS5jZXNpdW0uY29tIiwiYXVkIjoidW5kZWZpbmVkX2RlZmF1bHQiLCJpYXQiOjE3OTY1NDc5MDR9.pb77csEw1PGdc9yJ4rekPm8g4soMlUQD6m225WG9ZCI'; // our own Cesium ion key (free Community plan); limit it to edh7355.github.io in the ion dashboard
 if (ION_TOKEN) Cesium.Ion.defaultAccessToken = ION_TOKEN;
 
 const $ = id => document.getElementById(id);
