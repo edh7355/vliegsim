@@ -269,8 +269,8 @@ const PLANES = [
   {name: 'A320 Lufthansa', url: 'models/A320.glb', cockpit: 'airbus:a320', scale: 1, eye: [15.3, 2.9], len: 37.6, cabin: {type: 'a320', at: [1.0, 2.85], hw: 2.0}, lights: {tip: [-3.4, 16.9, 2.4], tail: [-19.7, 3.17], top: 4.39, bottom: -0.09, land: [2, 6, 0.5], nose: [12.97, -0.15]}},
   {name: 'A350-900', url: 'models/A350.glb', cockpit: 'airbus:a350', scale: 1, eye: [29.0, 4.6], len: 66.8, cabin: {type: 'a350', at: [1.5, 4.5], hw: 3.0}, lights: {tip: [-13.1, 32, 7], tail: [-34.3, 4.5], top: 7, bottom: 1, land: [3, 6, 1.1], nose: [27.97, -0.2]}},
   {name: 'A380-800', url: 'models/A380.glb', cockpit: 'airbus:a380', scale: 1, eye: [27.8, 6.7], len: 72.7, cabin: {type: 'a380', at: [2.0, 5.0], hw: 3.6}, lights: {tip: [-19.2, 39.6, 6.9], tail: [-40.2, 7.2], top: 10.46, bottom: 1, land: [3, 7, 1.4], nose: [27.5, -0.15]}},
-  // shortcut: no Boeing cockpit yet, the 787 borrows the A350's (similar five big screens); give it its own with yokes later
-  {name: '787-8 ANA', url: 'models/B787.glb', cockpit: 'airbus:a350', scale: 1, eye: [25.7, 4.75], len: 56.7, cabin: {type: 'a350', at: [1.5, 4.85], hw: 3.0}, lights: {tip: [-8.0, 27.6, 6.4], tail: [-28.4, 6.1], top: 7.28, bottom: 1.13, land: [3, 5.5, 1.5], nose: [22.8, -0.2]}},
+  // the 787 has its own Boeing cockpit (cockpits.js: boeing); its cabin is the A350's, which has the same 3-3-3 rows
+  {name: '787-8 ANA', url: 'models/B787.glb', cockpit: 'boeing', scale: 1, eye: [25.7, 4.75], len: 56.7, cabin: {type: 'a350', at: [1.5, 4.85], hw: 3.0}, lights: {tip: [-8.0, 27.6, 6.4], tail: [-28.4, 6.1], top: 7.28, bottom: 1.13, land: [3, 5.5, 1.5], nose: [22.8, -0.2]}},
 ];
 let pi = Math.min(+localStorage.plane || 0, PLANES.length - 1), plane = PLANES[pi], model = null;
 async function loadPlane(i) {
@@ -685,7 +685,7 @@ const ctl = {p: 0, r: 0, y: 0};
 const keys = {};
 let camMode = 1, invert = false, muted = true, airport = null, geoid = 0, loading = false, engineOn = true, n1 = 0;
 const sw = {bat: 1, genL: 1, genR: 1, avn: 1, panel: 0, land: 0, taxi: 0, nav: 1, beacon: 1, strobe: 0,
-  pitotL: 0, pitotR: 0, ruitL: 0, ruitR: 0, inlaat: 0, gordels: 1, cabine: 1, airco: 0, vent: 0, druk: 0, gear: 1, flaps: 0, park: 0};
+  pitotL: 0, pitotR: 0, ruitL: 0, ruitR: 0, inlaat: 0, gordels: 1, cabine: 1, airco: 0, vent: 0, druk: 0, gear: 1, flaps: 0, park: 0, hud: 1};
 let gearPos = 1, flap = 0;
 // the battery, or a running generator, gives power; flaps, gear, screens and lamps need it
 const powered = () => sw.bat || ((sw.genL || sw.genR) && n1 > 0.55);
@@ -1467,7 +1467,7 @@ function cockpit(kn, ft, hdg) {
   curW = ['oilL', 'oilR'].filter(k => lamps[k]); curC = ['genL', 'genR', 'bat'].filter(k => lamps[k]);
   if (!curW.length) ackW = []; if (!curC.length) ackC = [];
   CP.use(plane.cockpit || 'kingair');
-  CP.render({...view(), dirty, thr: S.thr, engineOn, n1, ctlP: ctl.p, ctlR: ctl.r, ctlY: ctl.y, lamps,
+  CP.render({...view(), dirty, fd: d, thr: S.thr, engineOn, n1, ctlP: ctl.p, ctlR: ctl.r, ctlY: ctl.y, lamps,
     sw, power: pw, avionics, flap, hdg, gearGreen: pw && gearPos > 0.999, gearRed: pw && (gearWarn || (gearPos > 0.001 && gearPos < 0.999)),
     flashW: curW.some(k => !ackW.includes(k)), flashC: curC.some(k => !ackC.includes(k))});
 }
