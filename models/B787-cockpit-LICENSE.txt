@@ -1,0 +1,11 @@
+Model Information:
+* title:	Boeing 787 Dreamliner Cockpit
+* source:	https://sketchfab.com/3d-models/boeing-787-dreamliner-cockpit-db3c5818beb341cfa84013395f6c7cfb
+* author:	ElijahPD7000 (https://sketchfab.com/Eli-jah.Prince.Davies)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "Boeing 787 Dreamliner Cockpit" (https://sketchfab.com/3d-models/boeing-787-dreamliner-cockpit-db3c5818beb341cfa84013395f6c7cfb) by ElijahPD7000 (https://sketchfab.com/Eli-jah.Prince.Davies) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
